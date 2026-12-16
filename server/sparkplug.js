@@ -1,6 +1,10 @@
 'use strict';
 // Sparkplug B: payload decoding (Eclipse Tahu schema), alias resolution and a live
 // model of every edge node and device seen on the broker.
+//
+// The schema below is derived from sparkplug_b.proto in Eclipse Tahu
+// (https://github.com/eclipse-tahu/tahu), Copyright (c) Cirrus Link Solutions and others,
+// made available under the Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/).
 
 const protobuf = require('protobufjs');
 const zlib = require('zlib');
