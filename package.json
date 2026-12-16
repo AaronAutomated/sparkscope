@@ -1,0 +1,21 @@
+{
+  "name": "sparkscope",
+  "version": "0.1.0",
+  "description": "MQTT client and topic explorer with a first-class Sparkplug B decoder",
+  "private": true,
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "demo": "node test/demo.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "mqtt": "^5.10.0",
+    "protobufjs": "^7.4.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "aedes": "^0.51.3"
+  }
+}

@@ -1,0 +1,113 @@
+// Connection profiles: toolbar picker, connect/disconnect, and the profile editor dialog.
+import { $, esc, toast } from './util.js';
+
+const DEFAULT_PORT = { mqtt: 1883, mqtts: 8883, ws: 8083, wss: 8084 };
+
+export function initProfiles(app) {
+  const sel = $('#profileSel');
+  const dlg = $('#profileDlg');
+  const form = $('#pfForm');
+  let editing = null; // profile id being edited, or null for a new one
+  let connectAfterSave = false;
+
+  const current = () => app.state.profiles.find((p) => p.id === sel.value);
+
+  function renderToolbar() {
+    const { profiles, conn } = app.state;
+    const keep = conn.state !== 'disconnected' && conn.profileId ? conn.profileId : (sel.value || localStorage.getItem('profile'));
+    sel.innerHTML = profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+    if (profiles.some((p) => p.id === keep)) sel.value = keep;
+    const busy = conn.state !== 'disconnected';
+    $('#btnConnect').disabled = busy || !profiles.length;
+    $('#btnDisconnect').disabled = !busy;
+    sel.disabled = busy;
+    const led = $('#led');
+    led.className = `led ${conn.state === 'connected' ? 'connected' : conn.state === 'connecting' ? 'connecting' : conn.error ? 'error' : ''}`;
+    led.title = conn.state;
+    const info = $('#connInfo');
+    info.className = conn.error && conn.state !== 'connected' ? 'error' : '';
+    info.textContent = conn.state === 'connected' ? `Connected · ${conn.url} · ${conn.clientId}`
+      : conn.state === 'connecting' ? `Connecting to ${conn.url}…${conn.error ? ` (${conn.error})` : ''}`
+        : conn.error ? `Disconnected — ${conn.error}` : '';
+  }
+
+  app.on('profiles', (m) => { app.state.profiles = m.profiles; renderToolbar(); if (dlg.open) renderList(); });
+  app.on('conn', (m) => { app.state.conn = m.conn; renderToolbar(); });
+  sel.onchange = () => localStorage.setItem('profile', sel.value);
+  $('#btnConnect').onclick = () => { if (current()) { localStorage.setItem('profile', sel.value); app.send({ t: 'connect', id: sel.value }); } };
+  $('#btnDisconnect').onclick = () => app.send({ t: 'disconnect' });
+
+  // ----- editor -----
+  function renderList() {
+    $('#pfList').innerHTML = app.state.profiles.map((p) => `<div class="pf${p.id === editing ? ' sel' : ''}" data-id="${esc(p.id)}">${esc(p.name)}<small>${esc(p.protocol)}://${esc(p.host)}:${p.port}</small></div>`).join('')
+      + (editing === null ? '<div class="pf sel">New profile<small>not saved yet</small></div>' : '');
+  }
+  function toggleSections() {
+    const proto = form.protocol.value;
+    for (const el of form.querySelectorAll('[data-show]')) {
+      el.hidden = el.dataset.show === 'ws' ? !proto.startsWith('ws') : !(proto === 'mqtts' || proto === 'wss');
+    }
+  }
+  function fill(p) {
+    editing = p ? p.id : null;
+    const d = p || { name: '', protocol: 'mqtt', host: '', port: 1883, path: '', clientId: '', username: '', keepalive: 60, clean: true, reconnect: true, version: 4, tls: { rejectUnauthorized: true }, subscriptions: [{ filter: '#', qos: 0 }] };
+    const tls = d.tls || {};
+    form.name.value = d.name; form.protocol.value = d.protocol; form.host.value = d.host; form.port.value = d.port;
+    form.path.value = d.path || ''; form.clientId.value = d.clientId || ''; form.version.value = String(d.version || 4);
+    form.keepalive.value = d.keepalive ?? 60; form.clean.checked = d.clean !== false; form.reconnect.checked = d.reconnect !== false;
+    form.username.value = d.username || '';
+    form.password.value = ''; form.password.placeholder = d.hasPassword ? '•••••••• (saved — leave blank to keep)' : '';
+    form.clearPassword.checked = false; $('#pfClearPwWrap').hidden = !d.hasPassword;
+    form.rejectUnauthorized.checked = tls.rejectUnauthorized !== false; form.servername.value = tls.servername || '';
+    form.ca.value = tls.ca || ''; form.cert.value = tls.cert || '';
+    form.key.value = ''; form.key.placeholder = tls.hasKey ? 'A key is saved — leave blank to keep it' : 'PEM — only for mutual TLS';
+    form.subscriptions.value = (d.subscriptions || []).map((s) => (s.qos ? `${s.filter} ${s.qos}` : s.filter)).join('\n');
+    toggleSections();
+    renderList();
+  }
+  function collect() {
+    const subscriptions = form.subscriptions.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+      const m = l.match(/^(.*\S)\s+([012])$/);
+      return m ? { filter: m[1], qos: Number(m[2]) } : { filter: l, qos: 0 };
+    });
+    return {
+      id: editing, name: form.name.value.trim(), protocol: form.protocol.value, host: form.host.value.trim(), port: Number(form.port.value),
+      path: form.path.value.trim(), clientId: form.clientId.value.trim(), version: Number(form.version.value), keepalive: Number(form.keepalive.value),
+      clean: form.clean.checked, reconnect: form.reconnect.checked, username: form.username.value, password: form.password.value,
+      clearPassword: form.clearPassword.checked,
+      tls: { rejectUnauthorized: form.rejectUnauthorized.checked, servername: form.servername.value.trim(), ca: form.ca.value.trim(), cert: form.cert.value.trim(), key: form.key.value.trim() },
+      subscriptions,
+    };
+  }
+  function save(thenConnect) {
+    if (!form.reportValidity()) return;
+    connectAfterSave = thenConnect;
+    app.send({ t: 'saveProfile', profile: collect() });
+  }
+  app.on('profileSaved', (m) => {
+    editing = m.id;
+    const p = app.state.profiles.find((x) => x.id === m.id);
+    if (p) fill(p);
+    sel.value = m.id; localStorage.setItem('profile', m.id);
+    toast('Profile saved');
+    if (connectAfterSave) { connectAfterSave = false; dlg.close(); app.send({ t: 'connect', id: m.id }); }
+  });
+
+  $('#btnProfiles').onclick = () => { fill(current() || null); dlg.showModal(); };
+  $('#pfClose').onclick = () => dlg.close();
+  $('#pfNew').onclick = () => fill(null);
+  $('#pfDup').onclick = () => { const p = app.state.profiles.find((x) => x.id === editing); if (p) { fill({ ...p, id: null, name: `${p.name} copy`, hasPassword: false, tls: { ...p.tls, hasKey: false } }); editing = null; renderList(); toast('Copy made — re-enter the password, then Save'); } };
+  $('#pfDel').onclick = () => {
+    const p = app.state.profiles.find((x) => x.id === editing);
+    if (p && confirm(`Delete the profile "${p.name}"?`)) { app.send({ t: 'deleteProfile', id: p.id }); fill(app.state.profiles.find((x) => x.id !== p.id) || null); }
+  };
+  $('#pfList').onclick = (e) => { const el = e.target.closest('.pf[data-id]'); if (el) fill(app.state.profiles.find((p) => p.id === el.dataset.id)); };
+  $('#pfGen').onclick = () => { form.clientId.value = `sparkscope-${Math.random().toString(16).slice(2, 10)}`; };
+  form.protocol.onchange = () => { form.port.value = DEFAULT_PORT[form.protocol.value]; toggleSections(); };
+  form.onsubmit = (e) => { e.preventDefault(); save(false); };
+  $('#pfSaveConnect').onclick = () => save(true);
+
+  let fileTarget = null;
+  form.addEventListener('click', (e) => { const b = e.target.closest('[data-file]'); if (b) { fileTarget = b.dataset.file; $('#pfFile').click(); } });
+  $('#pfFile').onchange = async (e) => { const f = e.target.files[0]; if (f && fileTarget) form[fileTarget].value = await f.text(); e.target.value = ''; };
+}

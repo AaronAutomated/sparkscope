@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sparkscope</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f7fe0'/%3E%3Cpath d='M18 4 8 18h7l-2 10 11-15h-7z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="toolbar">
+  <div class="brand"><svg viewBox="0 0 32 32" width="26" height="26"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M18 4 8 18h7l-2 10 11-15h-7z" fill="#fff"/></svg><span>Sparkscope</span></div>
+  <select id="profileSel" title="Connection profile"></select>
+  <button id="btnProfiles" class="icon big" title="Edit connection profiles">⚙</button>
+  <button id="btnConnect" class="primary">Connect</button>
+  <button id="btnDisconnect">Disconnect</button>
+  <div id="connInfo"></div>
+  <span class="grow"></span>
+  <div id="stats"></div>
+  <button id="btnClear" title="Discard every captured message and topic">Clear data</button>
+  <button id="btnTheme" class="icon big" title="Light / dark theme">◐</button>
+  <span id="led" class="led" title="Disconnected"></span>
+</header>
+
+<nav id="tabs">
+  <button data-tab="explorer" class="on">Topics</button>
+  <button data-tab="subscribe">Subscribe</button>
+  <button data-tab="sparkplug">Sparkplug</button>
+  <button data-tab="publish">Publish</button>
+  <button data-tab="log">Log</button>
+</nav>
+
+<main>
+  <section id="tab-explorer" class="tab on">
+    <div class="pane left" id="exLeft">
+      <div class="pane-bar">
+        <input id="exFilter" type="search" placeholder="Filter topics…">
+        <span class="seg" id="exMode"><button data-mode="tree" class="on">Tree</button><button data-mode="flat">List</button></span>
+      </div>
+      <div class="pane-bar small">
+        <button id="exExpand" title="Expand every branch">Expand all</button>
+        <button id="exCollapse" title="Collapse every branch">Collapse all</button>
+        <span class="grow"></span>
+        <span id="exCount" class="dim"></span>
+      </div>
+      <div id="exTree" tabindex="0"></div>
+    </div>
+    <div class="split-x" id="exSplit"></div>
+    <div class="pane fill" id="exDetail"></div>
+  </section>
+
+  <section id="tab-subscribe" class="tab">
+    <div class="pane left" id="subLeft">
+      <div class="pane-bar">
+        <input id="subFilter" type="text" placeholder="Topic filter, e.g. plant/+/status" list="subSuggest">
+        <datalist id="subSuggest"><option value="#"><option value="spBv1.0/#"><option value="$SYS/#"></datalist>
+      </div>
+      <div class="pane-bar small">
+        <span class="seg" id="subQos"><button data-qos="0" class="on">QoS 0</button><button data-qos="1">QoS 1</button><button data-qos="2">QoS 2</button></span>
+        <span class="grow"></span>
+        <button id="subAdd" class="primary">Subscribe</button>
+      </div>
+      <div class="pane-title">Subscriptions</div>
+      <div id="subList"></div>
+    </div>
+    <div class="split-x" id="subSplit"></div>
+    <div class="pane fill col">
+      <div class="pane-bar">
+        <input id="stFilter" type="search" placeholder="Filter by topic or payload text…">
+        <button id="stAuto" class="toggle on" title="Keep the newest message in view">Autoscroll</button>
+        <button id="stPause" class="toggle" title="Stop adding messages to this table">Pause</button>
+        <button id="stClear" title="Empty this table (the Topics tab keeps its data)">Clear table</button>
+        <span id="stCount" class="dim"></span>
+      </div>
+      <div class="st-head"><span class="st-id">Seq #</span><span class="st-time">Received</span><span class="st-topic">Topic</span><span class="st-qos">QoS</span><span class="st-size">Size</span><span class="st-prev">Payload</span></div>
+      <div id="stList" class="st-list"></div>
+      <div class="split-y" id="stSplit"></div>
+      <div class="fill" id="stDetail"></div>
+    </div>
+  </section>
+
+  <section id="tab-sparkplug" class="tab">
+    <div class="pane left" id="spLeft">
+      <div class="pane-title">Sparkplug namespace <span class="dim">spBv1.0</span></div>
+      <div id="spTree"></div>
+    </div>
+    <div class="split-x" id="spSplit"></div>
+    <div class="pane fill col" id="spMain"></div>
+  </section>
+
+  <section id="tab-publish" class="tab">
+    <div class="pane fill col pub">
+      <div class="pane-bar">
+        <input id="pubTopic" type="text" placeholder="Topic to publish to" list="pubTopics">
+        <datalist id="pubTopics"></datalist>
+        <span class="seg" id="pubQos"><button data-qos="0" class="on">QoS 0</button><button data-qos="1">QoS 1</button><button data-qos="2">QoS 2</button></span>
+        <button id="pubRetain" class="toggle">Retained</button>
+        <button id="pubSend" class="primary">Publish</button>
+      </div>
+      <div class="pane-bar small">
+        <label class="lbl">Payload format</label>
+        <select id="pubEnc"><option value="text">Text / JSON</option><option value="hex">Hex bytes</option><option value="base64">Base64</option></select>
+        <button id="pubFormat">Format JSON</button>
+        <span id="pubInfo" class="dim"></span>
+      </div>
+      <textarea id="pubPayload" spellcheck="false" placeholder="Payload"></textarea>
+      <div class="pane-title">Published messages <button id="pubHistClear" class="link">clear</button></div>
+      <div id="pubHist"></div>
+    </div>
+  </section>
+
+  <section id="tab-log" class="tab">
+    <div class="pane fill col">
+      <div class="pane-bar"><span class="grow"></span><button id="logCopy">Copy log</button></div>
+      <div id="logList"></div>
+    </div>
+  </section>
+</main>
+
+<dialog id="profileDlg">
+  <div class="dlg">
+    <div class="dlg-side">
+      <div class="pane-title">Connection profiles</div>
+      <div id="pfList"></div>
+      <div class="dlg-side-bar"><button id="pfNew">+ New</button><button id="pfDup">Duplicate</button><button id="pfDel" class="danger">Delete</button></div>
+    </div>
+    <form class="dlg-form" id="pfForm" autocomplete="off">
+      <h3>Broker</h3>
+      <div class="row"><label>Profile name</label><input name="name" required></div>
+      <div class="row"><label>Protocol</label><select name="protocol"><option value="mqtt">mqtt:// (TCP)</option><option value="mqtts">mqtts:// (TLS)</option><option value="ws">ws:// (WebSocket)</option><option value="wss">wss:// (WebSocket + TLS)</option></select></div>
+      <div class="row"><label>Broker address</label><input name="host" placeholder="broker.example.com" required><input name="port" type="number" min="1" max="65535" class="short" title="Port"></div>
+      <div class="row" data-show="ws"><label>WebSocket path</label><input name="path" placeholder="/mqtt"></div>
+      <div class="row"><label>Client ID</label><input name="clientId" placeholder="blank = random each connect"><button type="button" id="pfGen">Generate</button></div>
+      <h3>General</h3>
+      <div class="row"><label>MQTT version</label><select name="version"><option value="4">3.1.1</option><option value="5">5.0</option><option value="3">3.1</option></select><label class="inline">Keep alive <input name="keepalive" type="number" min="0" class="short"> s</label></div>
+      <div class="row"><label></label><label class="inline"><input type="checkbox" name="clean"> Clean session</label><label class="inline"><input type="checkbox" name="reconnect"> Auto reconnect</label></div>
+      <h3>User credentials</h3>
+      <div class="row"><label>Username</label><input name="username"></div>
+      <div class="row"><label>Password</label><input name="password" type="password" autocomplete="new-password"><label class="inline" id="pfClearPwWrap"><input type="checkbox" name="clearPassword"> remove saved</label></div>
+      <div data-show="tls">
+        <h3>TLS / SSL</h3>
+        <div class="row"><label></label><label class="inline"><input type="checkbox" name="rejectUnauthorized"> Verify the broker certificate</label></div>
+        <div class="row"><label>Server name (SNI)</label><input name="servername" placeholder="blank = broker address"></div>
+        <div class="row top"><label>CA certificate<br><button type="button" class="link" data-file="ca">load file…</button></label><textarea name="ca" rows="3" placeholder="PEM — blank uses the system trust store" spellcheck="false"></textarea></div>
+        <div class="row top"><label>Client certificate<br><button type="button" class="link" data-file="cert">load file…</button></label><textarea name="cert" rows="3" placeholder="PEM — only for mutual TLS" spellcheck="false"></textarea></div>
+        <div class="row top"><label>Client key<br><button type="button" class="link" data-file="key">load file…</button></label><textarea name="key" rows="3" placeholder="PEM — only for mutual TLS" spellcheck="false"></textarea></div>
+      </div>
+      <h3>Subscribe on connect</h3>
+      <div class="row top"><label>Topic filters<br><small>one per line, optional QoS after a space</small></label><textarea name="subscriptions" rows="3" spellcheck="false" placeholder="#"></textarea></div>
+      <div class="dlg-actions">
+        <span class="grow"></span>
+        <button type="button" id="pfClose">Close</button>
+        <button type="submit" id="pfSave">Save</button>
+        <button type="button" id="pfSaveConnect" class="primary">Save &amp; connect</button>
+      </div>
+    </form>
+  </div>
+  <input type="file" id="pfFile" hidden>
+</dialog>
+
+<div id="toasts"></div>
+<div id="offline" hidden>Lost contact with the Sparkscope server — retrying…</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
