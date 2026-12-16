@@ -1,5 +1,7 @@
 # Sparkscope
 
+By [Onyx Automation](https://onyxautomation.ai).
+
 An MQTT client and topic explorer with a first-class Sparkplug B decoder. Saved connection
 profiles, a live topic tree, subscribe and publish tabs, and a large payload viewer you can
 select, filter, sort and copy from.
@@ -78,3 +80,7 @@ server/demo.js       demo broker + traffic simulator (npm run demo, or the app's
 electron/main.js     desktop shell
 test/                unit tests (npm test)
 ```
+
+## License
+
+Copyright © 2026 Onyx Automation. All rights reserved. Not licensed for redistribution.

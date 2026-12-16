@@ -1,6 +1,6 @@
 {
   "name": "sparkscope",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "MQTT client and topic explorer with a first-class Sparkplug B decoder",
   "private": true,
   "main": "electron/main.js",
@@ -25,9 +25,12 @@
     "electron": "45.7.0",
     "electron-builder": "26.18.0"
   },
-  "author": "AaronAutomated",
+  "author": {
+    "name": "Onyx Automation",
+    "url": "https://onyxautomation.ai"
+  },
   "build": {
-    "appId": "com.aaronautomated.sparkscope",
+    "appId": "ai.onyxautomation.sparkscope",
     "productName": "Sparkscope",
     "files": [
       "server/**",
@@ -55,7 +58,12 @@
     "linux": {
       "icon": "build/icon.png",
       "category": "Development",
-      "artifactName": "Sparkscope-${version}.AppImage"
-    }
-  }
+      "artifactName": "Sparkscope-${version}.AppImage",
+      "maintainer": "Onyx Automation",
+      "vendor": "Onyx Automation"
+    },
+    "copyright": "Copyright © 2026 Onyx Automation"
+  },
+  "homepage": "https://onyxautomation.ai",
+  "license": "UNLICENSED"
 }

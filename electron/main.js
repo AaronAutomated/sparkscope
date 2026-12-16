@@ -40,7 +40,7 @@ function buildMenu() {
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: 'View', submenu: [{ role: 'reload' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { type: 'separator' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }] },
     { label: 'Tools', submenu: [{ label: 'Start demo broker and connect (simulated traffic)', click: demo }] },
-    { label: 'Help', submenu: [{ label: `Sparkscope ${app.getVersion()}`, enabled: false }] },
+    { label: 'Help', submenu: [{ label: `Sparkscope ${app.getVersion()}`, enabled: false }, { label: '© 2026 Onyx Automation', enabled: false }, { type: 'separator' }, { label: 'onyxautomation.ai', click: () => shell.openExternal('https://onyxautomation.ai') }] },
   ]));
 }
 
