@@ -41,7 +41,7 @@ function loadProfiles() {
     profiles = JSON.parse(fs.readFileSync(profileFile(), 'utf8'));
     for (const p of profiles) {
       p.password = unseal(p.password);
-      if (p.tls) p.tls.key = unseal(p.tls.key);
+      if (p.tls) { p.tls.key = unseal(p.tls.key); p.tls.passphrase = unseal(p.tls.passphrase); }
     }
   } catch (e) {
     profiles = [{
@@ -54,13 +54,13 @@ function loadProfiles() {
 }
 function saveProfiles() {
   fs.mkdirSync(cfg.dataDir, { recursive: true });
-  const out = profiles.map((p) => ({ ...p, password: seal(p.password), tls: { ...p.tls, key: seal(p.tls && p.tls.key) } }));
+  const out = profiles.map((p) => ({ ...p, password: seal(p.password), tls: { ...p.tls, key: seal(p.tls && p.tls.key), passphrase: seal(p.tls && p.tls.passphrase) } }));
   fs.writeFileSync(profileFile(), JSON.stringify(out, null, 2), { mode: 0o600 });
 }
 // Secrets never go back to the browser; it only learns whether one is set.
 function publicProfile(p) {
   const tls = p.tls || {};
-  return { ...p, password: '', hasPassword: !!p.password, tls: { ...tls, key: '', hasKey: !!tls.key } };
+  return { ...p, password: '', hasPassword: !!p.password, tls: { ...tls, key: '', hasKey: !!tls.key, passphrase: '', hasPassphrase: !!tls.passphrase } };
 }
 function upsertProfile(input) {
   const prev = profiles.find((p) => p.id === input.id);
@@ -84,6 +84,7 @@ function upsertProfile(input) {
       ca: String(tls.ca || ''),
       cert: String(tls.cert || ''),
       key: tls.key ? String(tls.key) : tls.clearKey ? '' : prev && prev.tls ? prev.tls.key : '',
+      passphrase: tls.passphrase ? String(tls.passphrase) : tls.key || tls.clearKey ? '' : prev && prev.tls ? prev.tls.passphrase || '' : '',
       servername: String(tls.servername || ''),
     },
     subscriptions: (Array.isArray(input.subscriptions) ? input.subscriptions : [])
@@ -164,6 +165,7 @@ function connect(profileId) {
     if (tls.ca) opts.ca = tls.ca;
     if (tls.cert) opts.cert = tls.cert;
     if (tls.key) opts.key = tls.key;
+    if (tls.passphrase) opts.passphrase = tls.passphrase;
     if (tls.servername) opts.servername = tls.servername;
   }
 

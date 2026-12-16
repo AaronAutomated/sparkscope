@@ -137,14 +137,16 @@
       <h3>User credentials</h3>
       <div class="row"><label>Username</label><input name="username"></div>
       <div class="row"><label>Password</label><input name="password" type="password" autocomplete="new-password"><label class="inline" id="pfClearPwWrap"><input type="checkbox" name="clearPassword"> remove saved</label></div>
-      <div data-show="tls">
-        <h3>TLS / SSL</h3>
+      <h3>TLS / SSL and client certificates (mTLS)</h3>
+      <div class="row"><label></label><label class="inline"><input type="checkbox" name="useTls"> <b>Use TLS</b></label><span class="dim" id="pfTlsHint"></span></div>
+      <fieldset id="pfTls">
         <div class="row"><label></label><label class="inline"><input type="checkbox" name="rejectUnauthorized"> Verify the broker certificate</label></div>
         <div class="row"><label>Server name (SNI)</label><input name="servername" placeholder="blank = broker address"></div>
-        <div class="row top"><label>CA certificate<br><button type="button" class="link" data-file="ca">load file…</button></label><textarea name="ca" rows="3" placeholder="PEM — blank uses the system trust store" spellcheck="false"></textarea></div>
-        <div class="row top"><label>Client certificate<br><button type="button" class="link" data-file="cert">load file…</button></label><textarea name="cert" rows="3" placeholder="PEM — only for mutual TLS" spellcheck="false"></textarea></div>
-        <div class="row top"><label>Client key<br><button type="button" class="link" data-file="key">load file…</button></label><textarea name="key" rows="3" placeholder="PEM — only for mutual TLS" spellcheck="false"></textarea></div>
-      </div>
+        <div class="row top"><label>CA certificate<br><button type="button" data-file="ca">Load file…</button></label><textarea name="ca" rows="3" placeholder="PEM (.pem / .crt / .cer) — blank uses the system trust store" spellcheck="false"></textarea></div>
+        <div class="row top"><label>Client certificate<br><button type="button" data-file="cert">Load file…</button></label><textarea name="cert" rows="3" placeholder="PEM — only for mutual TLS" spellcheck="false"></textarea></div>
+        <div class="row top"><label>Client key<br><button type="button" data-file="key">Load file…</button></label><textarea name="key" rows="3" placeholder="PEM — only for mutual TLS" spellcheck="false"></textarea></div>
+        <div class="row"><label>Key passphrase</label><input name="passphrase" type="password" autocomplete="new-password" placeholder="only if the key file is encrypted"></div>
+      </fieldset>
       <h3>Subscribe on connect</h3>
       <div class="row top"><label>Topic filters<br><small>one per line, optional QoS after a space</small></label><textarea name="subscriptions" rows="3" spellcheck="false" placeholder="#"></textarea></div>
       <div class="dlg-actions">
@@ -155,7 +157,7 @@
       </div>
     </form>
   </div>
-  <input type="file" id="pfFile" hidden>
+  <input type="file" id="pfFile" accept=".pem,.crt,.cer,.key,.txt,*/*" hidden>
 </dialog>
 
 <div id="toasts"></div>

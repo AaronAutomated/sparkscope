@@ -1,6 +1,6 @@
 {
   "name": "sparkscope",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "MQTT client and topic explorer with a first-class Sparkplug B decoder",
   "private": true,
   "main": "electron/main.js",

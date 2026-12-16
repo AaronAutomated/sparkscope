@@ -44,9 +44,11 @@ export function initProfiles(app) {
   }
   function toggleSections() {
     const proto = form.protocol.value;
-    for (const el of form.querySelectorAll('[data-show]')) {
-      el.hidden = el.dataset.show === 'ws' ? !proto.startsWith('ws') : !(proto === 'mqtts' || proto === 'wss');
-    }
+    const tlsOn = proto === 'mqtts' || proto === 'wss';
+    for (const el of form.querySelectorAll('[data-show=ws]')) el.hidden = !proto.startsWith('ws');
+    form.useTls.checked = tlsOn;
+    $('#pfTls').disabled = !tlsOn;
+    $('#pfTlsHint').textContent = tlsOn ? '' : 'Tick to switch this profile to mqtts:// (or wss://) and set the CA and client certificates.';
   }
   function fill(p) {
     editing = p ? p.id : null;
@@ -61,6 +63,7 @@ export function initProfiles(app) {
     form.rejectUnauthorized.checked = tls.rejectUnauthorized !== false; form.servername.value = tls.servername || '';
     form.ca.value = tls.ca || ''; form.cert.value = tls.cert || '';
     form.key.value = ''; form.key.placeholder = tls.hasKey ? 'A key is saved — leave blank to keep it' : 'PEM — only for mutual TLS';
+    form.passphrase.value = ''; form.passphrase.placeholder = tls.hasPassphrase ? 'saved — leave blank to keep' : 'only if the key file is encrypted';
     form.subscriptions.value = (d.subscriptions || []).map((s) => (s.qos ? `${s.filter} ${s.qos}` : s.filter)).join('\n');
     toggleSections();
     renderList();
@@ -75,7 +78,7 @@ export function initProfiles(app) {
       path: form.path.value.trim(), clientId: form.clientId.value.trim(), version: Number(form.version.value), keepalive: Number(form.keepalive.value),
       clean: form.clean.checked, reconnect: form.reconnect.checked, username: form.username.value, password: form.password.value,
       clearPassword: form.clearPassword.checked,
-      tls: { rejectUnauthorized: form.rejectUnauthorized.checked, servername: form.servername.value.trim(), ca: form.ca.value.trim(), cert: form.cert.value.trim(), key: form.key.value.trim() },
+      tls: { rejectUnauthorized: form.rejectUnauthorized.checked, servername: form.servername.value.trim(), ca: form.ca.value.trim(), cert: form.cert.value.trim(), key: form.key.value.trim(), passphrase: form.passphrase.value },
       subscriptions,
     };
   }
@@ -96,7 +99,7 @@ export function initProfiles(app) {
   $('#btnProfiles').onclick = () => { fill(current() || null); dlg.showModal(); };
   $('#pfClose').onclick = () => dlg.close();
   $('#pfNew').onclick = () => fill(null);
-  $('#pfDup').onclick = () => { const p = app.state.profiles.find((x) => x.id === editing); if (p) { fill({ ...p, id: null, name: `${p.name} copy`, hasPassword: false, tls: { ...p.tls, hasKey: false } }); editing = null; renderList(); toast('Copy made — re-enter the password, then Save'); } };
+  $('#pfDup').onclick = () => { const p = app.state.profiles.find((x) => x.id === editing); if (p) { fill({ ...p, id: null, name: `${p.name} copy`, hasPassword: false, tls: { ...p.tls, hasKey: false, hasPassphrase: false } }); editing = null; renderList(); toast('Copy made — re-enter the password, then Save'); } };
   $('#pfDel').onclick = () => {
     const p = app.state.profiles.find((x) => x.id === editing);
     if (p && confirm(`Delete the profile "${p.name}"?`)) { app.send({ t: 'deleteProfile', id: p.id }); fill(app.state.profiles.find((x) => x.id !== p.id) || null); }
@@ -104,10 +107,26 @@ export function initProfiles(app) {
   $('#pfList').onclick = (e) => { const el = e.target.closest('.pf[data-id]'); if (el) fill(app.state.profiles.find((p) => p.id === el.dataset.id)); };
   $('#pfGen').onclick = () => { form.clientId.value = `sparkscope-${Math.random().toString(16).slice(2, 10)}`; };
   form.protocol.onchange = () => { form.port.value = DEFAULT_PORT[form.protocol.value]; toggleSections(); };
+  form.useTls.onchange = () => {
+    const ws = form.protocol.value.startsWith('ws');
+    const before = form.protocol.value;
+    form.protocol.value = form.useTls.checked ? (ws ? 'wss' : 'mqtts') : (ws ? 'ws' : 'mqtt');
+    // Move the port only if it was still the default for the old protocol.
+    if (Number(form.port.value) === DEFAULT_PORT[before]) form.port.value = DEFAULT_PORT[form.protocol.value];
+    toggleSections();
+  };
   form.onsubmit = (e) => { e.preventDefault(); save(false); };
   $('#pfSaveConnect').onclick = () => save(true);
 
   let fileTarget = null;
   form.addEventListener('click', (e) => { const b = e.target.closest('[data-file]'); if (b) { fileTarget = b.dataset.file; $('#pfFile').click(); } });
-  $('#pfFile').onchange = async (e) => { const f = e.target.files[0]; if (f && fileTarget) form[fileTarget].value = await f.text(); e.target.value = ''; };
+  $('#pfFile').onchange = async (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f || !fileTarget) return;
+    const text = await f.text();
+    if (!text.includes('-----BEGIN')) return toast(`${f.name} is not a PEM file. Convert DER / PFX files to PEM first (openssl x509 -inform der …, or openssl pkcs12 -in file.pfx -nodes).`, 'error');
+    form[fileTarget].value = text.trim();
+    return toast(`Loaded ${f.name}`);
+  };
 }
