@@ -36,7 +36,10 @@
       "server/**",
       "public/**",
       "electron/**",
-      "build/icon.png"
+      "build/icon.png",
+      "LICENSE.md",
+      "NOTICE",
+      "THIRD-PARTY-NOTICES.md"
     ],
     "directories": {
       "output": "dist"
@@ -65,5 +68,9 @@
     "copyright": "Copyright © 2026 Onyx Automation"
   },
   "homepage": "https://onyxautomation.ai",
-  "license": "UNLICENSED"
+  "license": "PolyForm-Shield-1.0.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AaronAutomated/sparkscope.git"
+  }
 }

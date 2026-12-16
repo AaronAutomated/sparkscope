@@ -1,0 +1,8 @@
+Sparkscope
+Copyright 2026 Onyx Automation (https://onyxautomation.ai)
+
+This product includes a Sparkplug B protobuf schema derived from Eclipse Tahu
+(https://github.com/eclipse-tahu/tahu), Copyright (c) Cirrus Link Solutions and others,
+made available under the Eclipse Public License 2.0
+(https://www.eclipse.org/legal/epl-2.0/). That schema, embedded in server/sparkplug.js,
+remains under the Eclipse Public License 2.0.

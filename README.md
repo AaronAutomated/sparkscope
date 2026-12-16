@@ -27,9 +27,9 @@ docker run --rm -u 1000:1000 -v "$PWD":/project -w /project -e HOME=/tmp \
 ```
 
 - The builds are unsigned: Windows shows a SmartScreen prompt on first run (More info -> Run anyway).
-- Profiles live in the user's app-data folder (File -> Open data folder). Saved passwords and client
+- Profiles live in the user's app-data folder (File -> Open Data Folder). Saved passwords and client
   keys are encrypted with the OS credential store (DPAPI on Windows).
-- Tools -> Start demo broker runs simulated plain and Sparkplug traffic locally and connects to it.
+- Tools -> Start Demo Broker and Connect runs simulated plain and Sparkplug traffic locally and connects to it.
 
 Try the web service with simulated traffic: `npm run demo` starts a broker on `mqtt://127.0.0.1:18830`
 with plain and Sparkplug B traffic; add a profile for it and connect.
@@ -81,6 +81,23 @@ electron/main.js     desktop shell
 test/                unit tests (npm test)
 ```
 
+## Caution
+
+Sparkscope can publish to any topic and write Sparkplug NCMD/DCMD commands. On a live system
+those writes reach real equipment. Check the broker, topic and value before you send, and use
+credentials that cannot publish when you only mean to watch.
+
 ## License
 
-Copyright © 2026 Onyx Automation. All rights reserved. Not licensed for redistribution.
+Copyright © 2026 Onyx Automation. Sparkscope is source-available under the
+[PolyForm Shield License 1.0.0](LICENSE.md): you may use, modify and share it free of charge
+for any purpose, including at work, except to provide a product or service that competes with it.
+
+The Sparkplug B protobuf schema embedded in `server/sparkplug.js` is derived from
+[Eclipse Tahu](https://github.com/eclipse-tahu/tahu) and stays under the Eclipse Public
+License 2.0. Dependency licences are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+Sparkscope is an independent project. It is not affiliated with, endorsed by or certified by the
+Eclipse Foundation, OASIS, Inductive Automation or any broker vendor. Sparkplug is a trademark of
+the Eclipse Foundation, MQTT of OASIS, and Ignition of Inductive Automation; other names belong to
+their owners.
