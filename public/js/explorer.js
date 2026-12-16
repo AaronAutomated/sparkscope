@@ -166,6 +166,8 @@ export function initExplorer(app) {
   app.on('tab', (name) => { if (name === 'explorer') refresh(true); });
 
   app.topicList = () => [...leaves.keys()];
+  // Latest value rows for every topic under a prefix, e.g. '$SYS/'.
+  app.topicsUnder = (prefix) => { const out = []; for (const [t, n] of leaves) if (n.own && t.startsWith(prefix)) out.push([t, n.own]); return out; };
   // Jump to a topic from another tab.
   app.openTopic = (topic) => {
     const n = leaves.get(topic);

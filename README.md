@@ -48,9 +48,17 @@ with plain and Sparkplug B traffic; add a profile for it and connect.
 - **Sparkplug**: group → edge node → device with online state, bdSeq, sequence tracking,
   the merged current value of every metric, one-click rebirth request, and health checks for the
   spec violations that silently break Ignition (see `docs/SPARKPLUG.md`).
+- **Sparkplug writes**: the pencil on any metric row publishes an NCMD/DCMD for it (name, alias or
+  both; datatype and range are checked before anything is sent).
 - **Subscribe**: add and remove subscriptions, message table in arrival order with filter, pause
   and autoscroll.
-- **Publish**: text, hex or base64 payloads, QoS, retain, history of what was sent.
+- **Publish / payload editor**: text and JSON (validated as you type), hex, base64, and Sparkplug B
+  written as JSON and encoded to protobuf, with a metric row editor and a Sparkplug topic builder.
+  "To Publish" on any captured message, including Sparkplug ones, loads it for editing and resending.
+- **Saved messages**: named topic + payload sets you can load or send with one click
+  (`data/messages.json`).
+- **Quick connect**: `host:port` or a `mqtt(s)://` / `ws(s)://` URL without saving a profile.
+- **Broker Status**: summary cards and a table of whatever the broker publishes under `$SYS/`.
 - **Log**: connection and subscription events.
 
 ## Security

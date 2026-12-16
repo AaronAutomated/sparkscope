@@ -19,6 +19,7 @@ export function initProfiles(app) {
     if (profiles.some((p) => p.id === keep)) sel.value = keep;
     const busy = conn.state !== 'disconnected';
     $('#btnConnect').disabled = busy || !profiles.length;
+    $('#btnQuick').disabled = busy;
     $('#btnDisconnect').disabled = !busy;
     sel.disabled = busy;
     const led = $('#led');
@@ -36,6 +37,18 @@ export function initProfiles(app) {
   sel.onchange = () => localStorage.setItem('profile', sel.value);
   $('#btnConnect').onclick = () => { if (current()) { localStorage.setItem('profile', sel.value); app.send({ t: 'connect', id: sel.value }); } };
   $('#btnDisconnect').onclick = () => app.send({ t: 'disconnect' });
+
+  // ----- quick connect (ad-hoc, nothing saved) -----
+  const quick = $('#quickDlg');
+  const qf = $('#quickForm');
+  $('#btnQuick').onclick = () => { qf.url.value = localStorage.getItem('quick.url') || ''; qf.password.value = ''; quick.showModal(); qf.url.focus(); };
+  $('#quickCancel').onclick = () => quick.close();
+  qf.onsubmit = (e) => {
+    e.preventDefault();
+    localStorage.setItem('quick.url', qf.url.value.trim());
+    app.send({ t: 'connectAdhoc', url: qf.url.value, username: qf.username.value, password: qf.password.value, filter: qf.filter.value.trim() || '#', version: Number(qf.version.value), rejectUnauthorized: qf.rejectUnauthorized.checked });
+    quick.close();
+  };
 
   // ----- editor -----
   function renderList() {

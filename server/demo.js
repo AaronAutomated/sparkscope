@@ -11,7 +11,7 @@ const aedes = require('aedes');
 const enc = (obj) => Buffer.from(Payload.encode(Payload.create(obj)).finish());
 const rnd = (a, b) => a + Math.random() * (b - a);
 
-function startTraffic() {
+function startTraffic(broker) {
   const c = mqtt.connect({ host: '127.0.0.1', port: PORT, clientId: 'demo-sim' });
   const GROUP = 'Permian';
   const NODE = 'Pad-07';
@@ -60,6 +60,7 @@ function startTraffic() {
 
   c.on('connect', () => {
     c.subscribe(`spBv1.0/${GROUP}/NCMD/${NODE}`);
+    c.subscribe(`spBv1.0/${GROUP}/DCMD/${NODE}/#`);
     c.publish('spBv1.0/STATE/scada-primary', JSON.stringify({ online: true, timestamp: Date.now() }), { retain: true });
     c.publish('plant/site-a/status', 'online', { retain: true });
     c.publish('plant/site-a/config', JSON.stringify({ site: 'A', lines: [1, 2, 3], thresholds: { temp: { hi: 85, lo: 5 }, vibration: 4.2 }, contact: 'ops@example.com' }), { retain: true });
@@ -75,8 +76,7 @@ function startTraffic() {
       c.publish(`spBv1.0/${GROUP}/DDATA/${NODE}/Separator-1`, enc({ timestamp: now, seq: next(), metrics: [
         { alias: 10, datatype: 9, float_value: rnd(400, 430), timestamp: now },
         { alias: 11, datatype: 9, float_value: rnd(380, 395), timestamp: now },
-        { alias: 12, datatype: 10, double_value: rnd(48, 54), timestamp: now },
-        { alias: 14, datatype: 11, boolean_value: Math.random() > 0.7, timestamp: now }] }));
+        { alias: 12, datatype: 10, double_value: rnd(48, 54), timestamp: now }] }));
       c.publish(`spBv1.0/${GROUP}/DDATA/${NODE}/Flare-KO`, enc({ timestamp: now, seq: next(), metrics: [
         { alias: 30, datatype: 9, float_value: rnd(10, 15), timestamp: now },
         { alias: 32, datatype: 10, double_value: rnd(1400, 1500), timestamp: now }] }));
@@ -91,12 +91,40 @@ function startTraffic() {
     }, 700);
   });
 
+  // Commands: rebirth on NCMD, and metric writes on DCMD (applied, then echoed back in a DDATA).
   c.on('message', (topic, payload) => {
     try {
       const p = Payload.decode(payload);
-      if (p.metrics.some((m) => m.name === 'Node Control/Rebirth' && m.boolean_value)) { console.log('rebirth requested'); birth(); }
+      const parts = topic.split('/');
+      if (parts[2] === 'NCMD' && p.metrics.some((m) => m.name === 'Node Control/Rebirth' && m.boolean_value)) { console.log('rebirth requested'); return birth(); }
+      const dev = devices[parts[4]];
+      if (parts[2] !== 'DCMD' || !dev) return undefined;
+      const now = Date.now();
+      const changed = [];
+      for (const m of p.metrics) {
+        const target = dev.find((x) => (m.name ? x.name === m.name : String(x.alias) === String(m.alias)));
+        if (!target || !m.value) continue;
+        for (const k of ['int_value', 'long_value', 'float_value', 'double_value', 'boolean_value', 'string_value']) delete target[k];
+        target[m.value] = m[m.value];
+        changed.push({ alias: target.alias, datatype: target.datatype, [m.value]: m[m.value], timestamp: now });
+        console.log(`write ${parts[4]}/${target.name} = ${m[m.value]}`);
+      }
+      if (changed.length) c.publish(`spBv1.0/${GROUP}/DDATA/${NODE}/${parts[4]}`, enc({ timestamp: now, seq: next(), metrics: changed }));
     } catch (e) { /* ignore */ }
+    return undefined;
   });
+  // Mosquitto-style broker statistics so the Broker Status tab has something to show.
+  const sysStart = Date.now();
+  let sysMsgs = 0;
+  const sys = (t, v) => broker.publish({ topic: `$SYS/broker/${t}`, payload: Buffer.from(String(v)), qos: 0, retain: true }, () => {});
+  setInterval(() => {
+    sysMsgs += 17;
+    sys('version', 'mosquitto version 2.0.18 (simulated)'); sys('uptime', `${Math.floor((Date.now() - sysStart) / 1000)} seconds`);
+    sys('clients/connected', broker.connectedClients); sys('clients/total', broker.connectedClients); sys('clients/maximum', 4);
+    sys('subscriptions/count', 6); sys('retained messages/count', 3); sys('messages/received', sysMsgs); sys('messages/sent', sysMsgs * 2);
+    sys('load/messages/received/1min', (rnd(900, 1100)).toFixed(2)); sys('load/messages/sent/1min', (rnd(1800, 2200)).toFixed(2));
+    sys('bytes/received', sysMsgs * 91); sys('bytes/sent', sysMsgs * 190); sys('heap/current', Math.floor(rnd(900000, 1100000)));
+  }, 2000);
   c.on('error', (e) => console.error('sim error', e.message));
 }
 
@@ -107,7 +135,7 @@ function startDemo() {
     const broker = aedes();
     const srv = net.createServer(broker.handle);
     srv.once('error', (e) => { running = null; reject(e); });
-    srv.listen(PORT, '127.0.0.1', () => { startTraffic(); resolve(PORT); });
+    srv.listen(PORT, '127.0.0.1', () => { startTraffic(broker); resolve(PORT); });
   });
   return running;
 }

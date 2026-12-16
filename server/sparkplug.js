@@ -279,6 +279,158 @@ function parseTopic(topic) {
   return { group: p[1], type: p[2], node: p[3], device: p.length > 4 ? p.slice(4).join('/') : null };
 }
 
+// ---------- encoding (the inverse of the decoder; accepts the same JSON shape it produces) ----------
+const TYPE_IDS = new Map(TYPES.map((n, i) => [n.toLowerCase(), i]));
+function typeId(t) {
+  if (typeof t === 'number' && TYPES[t]) return t;
+  const id = TYPE_IDS.get(String(t ?? '').toLowerCase());
+  if (id === undefined || id === 0) throw new Error(`unknown datatype "${t}"`);
+  return id;
+}
+const INT_RANGE = { 1: [-128, 127], 2: [-32768, 32767], 3: [-2147483648, 2147483647], 5: [0, 255], 6: [0, 65535], 7: [0, 4294967295] };
+function toBig(v, what) {
+  try {
+    if (typeof v === 'string' && v.trim() === '') throw new Error('empty');
+    return BigInt(typeof v === 'number' ? Math.trunc(v) : String(v).trim());
+  } catch (e) { throw new Error(`${what}: "${v}" is not an integer`); }
+}
+function toNumber(v, what) {
+  const n = typeof v === 'number' ? v : Number(String(v).trim());
+  if (typeof v === 'boolean' || v === null || v === '' || Number.isNaN(n)) {
+    if (['NaN', 'Infinity', '-Infinity'].includes(String(v))) return Number(v);
+    throw new Error(`${what}: "${v}" is not a number`);
+  }
+  return n;
+}
+function toBool(v, what) {
+  if (typeof v === 'boolean') return v;
+  if (v === 1 || /^(true|1|on)$/i.test(String(v))) return true;
+  if (v === 0 || /^(false|0|off)$/i.test(String(v))) return false;
+  throw new Error(`${what}: "${v}" is not a boolean`);
+}
+function toBytes(v, what) {
+  if (v && typeof v === 'object' && typeof v.bytes === 'string') return Buffer.from(v.bytes, 'base64');
+  if (typeof v === 'string') return Buffer.from(v, 'base64');
+  throw new Error(`${what}: expected base64 text or { "bytes": "<base64>" }`);
+}
+// Writes the scalar into `out` using the field the datatype calls for.
+function setScalar(out, dt, v, what) {
+  if (dt >= 1 && dt <= 3 || dt >= 5 && dt <= 7) {
+    const n = toNumber(v, what);
+    const [lo, hi] = INT_RANGE[dt];
+    if (!Number.isInteger(n) || n < lo || n > hi) throw new Error(`${what}: ${v} is out of range for ${TYPES[dt]} (${lo} to ${hi})`);
+    out.int_value = n >>> 0; // negatives travel as 32-bit two's complement
+  } else if (dt === 4 || dt === 8 || dt === 13) {
+    const b = toBig(v, what);
+    if (dt === 4 ? (b < -(2n ** 63n) || b >= 2n ** 63n) : (b < 0n || b >= 2n ** 64n)) throw new Error(`${what}: ${v} is out of range for ${TYPES[dt]}`);
+    out.long_value = BigInt.asUintN(64, b).toString();
+  } else if (dt === 9) out.float_value = toNumber(v, what);
+  else if (dt === 10) out.double_value = toNumber(v, what);
+  else if (dt === 11) out.boolean_value = toBool(v, what);
+  else if (dt === 12 || dt === 14 || dt === 15) out.string_value = String(v);
+  else throw new Error(`${what}: ${TYPES[dt]} cannot be written as a simple value`);
+}
+function packArray(dt, arr, what) {
+  if (!Array.isArray(arr)) throw new Error(`${what}: ${TYPES[dt]} needs a JSON array`);
+  const size = { 22: 1, 23: 2, 24: 4, 25: 8, 26: 1, 27: 2, 28: 4, 29: 8, 30: 4, 31: 8, 34: 8 }[dt];
+  if (dt === 32) {
+    const buf = Buffer.alloc(4 + Math.ceil(arr.length / 8));
+    buf.writeUInt32LE(arr.length, 0);
+    arr.forEach((b, i) => { if (toBool(b, what)) buf[4 + (i >> 3)] |= 1 << (7 - (i & 7)); });
+    return buf;
+  }
+  if (dt === 33) return Buffer.concat(arr.map((s) => Buffer.from(`${s}\0`, 'utf8')));
+  const buf = Buffer.alloc(arr.length * size);
+  arr.forEach((v, i) => {
+    const o = i * size;
+    switch (dt) {
+      case 22: buf.writeInt8(toNumber(v, what), o); break;
+      case 23: buf.writeInt16LE(toNumber(v, what), o); break;
+      case 24: buf.writeInt32LE(toNumber(v, what), o); break;
+      case 26: buf.writeUInt8(toNumber(v, what), o); break;
+      case 27: buf.writeUInt16LE(toNumber(v, what), o); break;
+      case 28: buf.writeUInt32LE(toNumber(v, what), o); break;
+      case 30: buf.writeFloatLE(toNumber(v, what), o); break;
+      case 31: buf.writeDoubleLE(toNumber(v, what), o); break;
+      case 29: buf.writeBigUInt64LE(toBig(v, what), o); break;
+      default: buf.writeBigInt64LE(toBig(v, what), o); break; // 25 Int64Array, 34 DateTimeArray
+    }
+  });
+  return buf;
+}
+function encPropertySet(props, what) {
+  const keys = [];
+  const values = [];
+  for (const [k, p] of Object.entries(props || {})) {
+    const pv = p && typeof p === 'object' && 'type' in p ? p : { type: typeof p === 'boolean' ? 'Boolean' : typeof p === 'number' ? (Number.isInteger(p) ? 'Int32' : 'Double') : 'String', value: p };
+    const dt = typeId(pv.type);
+    const out = { type: dt };
+    if (pv.value === null || pv.value === undefined) out.is_null = true;
+    else if (dt === 20) out.propertyset_value = encPropertySet(pv.value, `${what}.${k}`);
+    else if (dt === 21) out.propertysets_value = { propertyset: pv.value.map((x) => encPropertySet(x, `${what}.${k}`)) };
+    else setScalar(out, dt, pv.value, `${what}.${k}`);
+    keys.push(k);
+    values.push(out);
+  }
+  return { keys, values };
+}
+function encMetric(m, i, now) {
+  if (!m || typeof m !== 'object') throw new Error(`metric ${i}: expected an object`);
+  const what = `metric ${i}${m.name != null ? ` (${m.name})` : ''}`;
+  const out = {};
+  if (m.name != null && m.name !== '') out.name = String(m.name);
+  if (m.alias != null && m.alias !== '') out.alias = BigInt.asUintN(64, toBig(m.alias, `${what} alias`)).toString();
+  if (out.name == null && out.alias == null) throw new Error(`${what}: needs a name or an alias`);
+  const dt = typeId(m.datatype ?? m.datatypeId ?? m.type);
+  out.datatype = dt;
+  if (m.timestamp != null && m.timestamp !== '') out.timestamp = toBig(m.timestamp, `${what} timestamp`).toString();
+  else if (now != null) out.timestamp = now;
+  if (m.isHistorical) out.is_historical = true;
+  if (m.isTransient) out.is_transient = true;
+  if (m.properties) out.properties = encPropertySet(m.properties, `${what} properties`);
+  const v = m.value;
+  if (m.isNull || v === null || v === undefined) out.is_null = true;
+  else if (dt >= 22 && dt <= 34) out.bytes_value = packArray(dt, v, what);
+  else if (dt === 17 || dt === 18) out.bytes_value = toBytes(v, what);
+  else if (dt === 16) {
+    if (!v || !Array.isArray(v.columns) || !Array.isArray(v.rows)) throw new Error(`${what}: DataSet needs { columns, types, rows }`);
+    const types = (v.types || []).map(typeId);
+    if (types.length !== v.columns.length) throw new Error(`${what}: DataSet needs one type per column`);
+    out.dataset_value = {
+      num_of_columns: v.columns.length, columns: v.columns.map(String), types,
+      rows: v.rows.map((r, ri) => ({ elements: r.map((c, ci) => { const e = {}; if (c !== null) setScalar(e, types[ci], c, `${what} row ${ri} column ${v.columns[ci]}`); return e; }) })),
+    };
+  } else if (dt === 19) {
+    const t = {};
+    if (v.version != null) t.version = String(v.version);
+    if (v.templateRef != null) t.template_ref = String(v.templateRef);
+    if (v.isDefinition != null) t.is_definition = !!v.isDefinition;
+    t.parameters = (v.parameters || []).map((p) => { const o = { name: p.name, type: typeId(p.type) }; if (p.value != null) setScalar(o, o.type, p.value, `${what} parameter ${p.name}`); return o; });
+    t.metrics = (v.metrics || []).map((x, xi) => encMetric(x, `${i}.${xi}`, null));
+    out.template_value = t;
+  } else setScalar(out, dt, v, what);
+  return out;
+}
+
+// Build a Sparkplug B payload from JSON. With autoTimestamp, missing timestamps are set to now.
+function encodePayload(doc, { autoTimestamp = false } = {}) {
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('expected a JSON object like { "metrics": [ … ] }');
+  if (doc.metrics != null && !Array.isArray(doc.metrics)) throw new Error('"metrics" must be an array');
+  const now = autoTimestamp ? Date.now() : null;
+  const out = {};
+  if (doc.timestamp != null && doc.timestamp !== '') out.timestamp = toBig(doc.timestamp, 'timestamp').toString();
+  else if (now != null) out.timestamp = now;
+  if (doc.seq != null && doc.seq !== '') {
+    const seq = toNumber(doc.seq, 'seq');
+    if (!Number.isInteger(seq) || seq < 0 || seq > 255) throw new Error('seq must be 0 to 255');
+    out.seq = seq;
+  }
+  if (doc.uuid != null) out.uuid = String(doc.uuid);
+  if (doc.body != null) out.body = toBytes(doc.body, 'body');
+  out.metrics = (doc.metrics || []).map((m, i) => encMetric(m, i, now));
+  return Buffer.from(Payload.encode(Payload.create(out)).finish());
+}
+
 function encodeRebirth() {
   const now = Date.now();
   const msg = Payload.create({
@@ -523,4 +675,4 @@ class SparkplugState {
   }
 }
 
-module.exports = { decodePayload, parseTopic, encodeRebirth, SparkplugState, Payload, TYPES };
+module.exports = { decodePayload, encodePayload, parseTopic, encodeRebirth, SparkplugState, Payload, TYPES };

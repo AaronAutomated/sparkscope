@@ -13,6 +13,7 @@
   <select id="profileSel" title="Connection profile"></select>
   <button id="btnProfiles" class="icon big" title="Edit connection profiles">⚙</button>
   <button id="btnConnect" class="primary">Connect</button>
+  <button id="btnQuick" title="Connect to a broker address without saving a profile">Quick connect…</button>
   <button id="btnDisconnect">Disconnect</button>
   <div id="connInfo"></div>
   <span class="grow"></span>
@@ -27,6 +28,7 @@
   <button data-tab="subscribe">Subscribe</button>
   <button data-tab="sparkplug">Sparkplug</button>
   <button data-tab="publish">Publish</button>
+  <button data-tab="status">Broker Status</button>
   <button data-tab="log">Log</button>
 </nav>
 
@@ -89,6 +91,12 @@
   </section>
 
   <section id="tab-publish" class="tab">
+    <div class="pane left" id="pubLeft">
+      <div class="pane-title">Saved messages</div>
+      <div class="pane-bar small"><button id="snSave" title="Save the topic and payload on the right under a name">Save current…</button><button id="snUpdate" disabled title="Overwrite the selected saved message with what is on the right">Update</button><button id="snDelete" class="danger" disabled>Delete</button></div>
+      <div id="snList"></div>
+    </div>
+    <div class="split-x" id="pubSplit"></div>
     <div class="pane fill col pub">
       <div class="pane-bar">
         <input id="pubTopic" type="text" placeholder="Topic to publish to" list="pubTopics">
@@ -99,13 +107,31 @@
       </div>
       <div class="pane-bar small">
         <label class="lbl">Payload format</label>
-        <select id="pubEnc"><option value="text">Text / JSON</option><option value="hex">Hex bytes</option><option value="base64">Base64</option></select>
+        <select id="pubEnc"><option value="text">Text / JSON</option><option value="sparkplug">Sparkplug B (JSON → protobuf)</option><option value="hex">Hex bytes</option><option value="base64">Base64</option></select>
         <button id="pubFormat">Format JSON</button>
+        <button id="pubMinify">Minify</button>
+        <label class="inline" id="pubAutoTsWrap" hidden title="Fill in the payload timestamp and any missing metric timestamps at the moment of publishing"><input type="checkbox" id="pubAutoTs" checked> Timestamp at publish</label>
         <span id="pubInfo" class="dim"></span>
+      </div>
+      <div id="pubSp" hidden>
+        <div class="pane-bar small spb-topic">
+          <label class="lbl">Sparkplug topic</label><span class="dim">spBv1.0 /</span><input id="spbGroup" placeholder="group"><span class="dim">/</span><select id="spbType"><option>NCMD</option><option>DCMD</option><option>NDATA</option><option>DDATA</option><option>NBIRTH</option><option>DBIRTH</option><option>NDEATH</option><option>DDEATH</option></select><span class="dim">/</span><input id="spbNode" placeholder="edge node"><span class="dim">/</span><input id="spbDevice" placeholder="device">
+        </div>
+        <div class="spb-head"><span>Metric name</span><span>Alias</span><span>Type</span><span>Value</span></div>
+        <div id="spbRows"></div>
+        <div class="pane-bar small"><button id="spbAdd">+ Add metric</button><span id="spbNote" class="dim"></span></div>
       </div>
       <textarea id="pubPayload" spellcheck="false" placeholder="Payload"></textarea>
       <div class="pane-title">Published messages <button id="pubHistClear" class="link">clear</button></div>
       <div id="pubHist"></div>
+    </div>
+  </section>
+
+  <section id="tab-status" class="tab">
+    <div class="pane fill col">
+      <div class="pane-bar"><button id="sysSub" class="primary">Subscribe to $SYS/#</button><span id="sysInfo" class="dim"></span><span class="grow"></span><input id="sysFilter" type="search" placeholder="Filter $SYS topics…" style="max-width:320px"></div>
+      <div id="sysCards"></div>
+      <div id="sysTable"></div>
     </div>
   </section>
 
@@ -158,6 +184,34 @@
     </form>
   </div>
   <input type="file" id="pfFile" accept=".pem,.crt,.cer,.key,.txt,*/*" hidden>
+</dialog>
+
+<dialog id="quickDlg">
+  <form class="dlg-form mini" id="quickForm" autocomplete="off">
+    <h3>Quick connect (not saved)</h3>
+    <div class="row"><label>Broker</label><input name="url" placeholder="host:1883 · mqtts://host:8883 · ws://host:8083/mqtt" required></div>
+    <div class="row"><label>Username</label><input name="username"></div>
+    <div class="row"><label>Password</label><input name="password" type="password" autocomplete="new-password"></div>
+    <div class="row"><label>Subscribe to</label><input name="filter" value="#"><select name="version" class="short" title="MQTT version"><option value="4">3.1.1</option><option value="5">5.0</option></select></div>
+    <div class="row"><label></label><label class="inline"><input type="checkbox" name="rejectUnauthorized" checked> Verify the broker certificate (TLS only)</label></div>
+    <p class="dim">For client certificates (mTLS) use a saved profile.</p>
+    <div class="dlg-actions"><span class="grow"></span><button type="button" id="quickCancel">Cancel</button><button type="submit" class="primary">Connect</button></div>
+  </form>
+</dialog>
+
+<dialog id="spWriteDlg">
+  <form class="dlg-form mini" id="spWriteForm" autocomplete="off">
+    <h3>Write a Sparkplug metric</h3>
+    <div class="row"><label>Target</label><span id="spwTarget" class="mono"></span></div>
+    <div class="row"><label>Topic</label><span id="spwTopic" class="mono"></span></div>
+    <div class="row"><label>Metric</label><span id="spwName" class="mono"></span></div>
+    <div class="row"><label>Current value</label><span id="spwCurrent" class="mono"></span></div>
+    <div class="row"><label>Identify by</label><select name="ident"><option value="name">Name</option><option value="alias">Alias only</option><option value="both">Name and alias</option></select></div>
+    <div class="row"><label>Datatype</label><select name="type"><option>Int8</option><option>Int16</option><option>Int32</option><option>Int64</option><option>UInt8</option><option>UInt16</option><option>UInt32</option><option>UInt64</option><option>Float</option><option>Double</option><option>Boolean</option><option>String</option><option>DateTime</option><option>Text</option><option>UUID</option></select></div>
+    <div class="row"><label>New value</label><input name="value" id="spwValue"><select name="bool" id="spwBool" hidden><option>true</option><option>false</option></select></div>
+    <p class="note warn" id="spwWarn">This publishes a command to live equipment. The edge node decides whether to act on it.</p>
+    <div class="dlg-actions"><button type="button" id="spwEditor" title="Open this command in the payload editor to add more metrics">Open in payload editor</button><span class="grow"></span><button type="button" id="spwCancel">Cancel</button><button type="submit" class="primary" id="spwSend">Publish command</button></div>
+  </form>
 </dialog>
 
 <div id="toasts"></div>

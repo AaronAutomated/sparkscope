@@ -139,3 +139,50 @@ test('health checks flag the spec violations that break Ignition', () => {
   s.checkRebirths(12000);
   assert.ok(codes().includes('rebirth-ignored'));
 });
+
+test('encoder round-trips everything the decoder produces', () => {
+  const { encodePayload } = require('../server/sparkplug');
+  const doc = { timestamp: 1700000000000, seq: 9, metrics: [
+    { name: 'i8', datatype: 'Int8', value: -1 }, { name: 'i16', datatype: 'Int16', value: -12 }, { name: 'i32', datatype: 'Int32', value: -2147483648 },
+    { name: 'u32', datatype: 'UInt32', value: 4000000000 }, { name: 'i64', datatype: 'Int64', value: '-9007199254740993' },
+    { name: 'u64', datatype: 'UInt64', value: '18446744073709551615' }, { name: 'f', datatype: 'Float', value: 21.1 },
+    { name: 'd', datatype: 'Double', value: 3.141592653589793 }, { name: 'b', datatype: 'Boolean', value: true },
+    { name: 's', datatype: 'String', value: 'hi' }, { name: 'n', datatype: 'Float', value: null },
+    { alias: 7, datatype: 'Boolean', value: false },
+    { name: 'fa', datatype: 'FloatArray', value: [1.5, 2.25] }, { name: 'ba', datatype: 'BooleanArray', value: [true, false, true] },
+    { name: 'sa', datatype: 'StringArray', value: ['ab', 'cd'] }, { name: 'la', datatype: 'Int64Array', value: [-1, 5] },
+    { name: 'ds', datatype: 'DataSet', value: { columns: ['a', 'b'], types: ['Int32', 'String'], rows: [[-1, 'x'], [2, 'y']] } },
+    { name: 'p', datatype: 'Int32', value: 1, properties: { Quality: { type: 'Int32', value: 192 }, engUnit: { type: 'String', value: 'psi' } } },
+    { name: 't', datatype: 'Template', value: { version: '1', templateRef: 'Motor', isDefinition: false, parameters: [{ name: 'hp', type: 'Int32', value: 5 }], metrics: [{ name: 'rpm', datatype: 'Float', value: 1750 }] } },
+  ] };
+  const back = decodePayload(encodePayload(doc));
+  assert.strictEqual(back.timestamp, doc.timestamp);
+  assert.strictEqual(back.seq, 9);
+  for (let i = 0; i < doc.metrics.length; i++) {
+    const want = doc.metrics[i]; const got = back.metrics[i];
+    assert.strictEqual(got.datatype, want.datatype, want.name);
+    const strip = (v) => JSON.parse(JSON.stringify(v, (k, x) => (k === 'datatypeId' ? undefined : x)));
+    assert.deepStrictEqual(strip(got.value), want.value, `value of ${want.name ?? 'alias metric'}`);
+    if (want.properties) assert.deepStrictEqual(got.properties, want.properties);
+  }
+  assert.strictEqual(back.metrics[11].alias, 7);
+  assert.strictEqual(back.metrics[11].name, undefined);
+});
+
+test('encoder: auto timestamps, numeric datatype ids, typed strings, and clear errors', () => {
+  const { encodePayload } = require('../server/sparkplug');
+  const d = decodePayload(encodePayload({ metrics: [{ name: 'x', datatype: 9, value: '12.5' }, { name: 'on', type: 'boolean', value: 'true' }] }, { autoTimestamp: true }));
+  assert.ok(Math.abs(d.timestamp - Date.now()) < 5000);
+  assert.ok(Math.abs(d.metrics[0].timestamp - Date.now()) < 5000);
+  assert.strictEqual(d.metrics[0].value, 12.5);
+  assert.strictEqual(d.metrics[1].value, true);
+  assert.strictEqual(decodePayload(encodePayload({ metrics: [{ name: 'x', datatype: 'Int32', value: 1 }] })).timestamp, undefined);
+  const bad = (doc, re) => assert.throws(() => encodePayload(doc), re);
+  bad({ metrics: [{ name: 'x', datatype: 'Int8', value: 300 }] }, /out of range for Int8/);
+  bad({ metrics: [{ name: 'x', datatype: 'Int32', value: 'abc' }] }, /not a number/);
+  bad({ metrics: [{ name: 'x', datatype: 'Wat', value: 1 }] }, /unknown datatype/);
+  bad({ metrics: [{ datatype: 'Int32', value: 1 }] }, /needs a name or an alias/);
+  bad({ metrics: [{ name: 'x', datatype: 'UInt64', value: -1 }] }, /out of range/);
+  bad([], /expected a JSON object/);
+  bad({ seq: 300, metrics: [] }, /seq must be/);
+});

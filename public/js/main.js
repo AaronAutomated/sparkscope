@@ -5,6 +5,7 @@ import { initExplorer } from './explorer.js';
 import { initStream } from './stream.js';
 import { initSparkplug } from './spview.js';
 import { initPublish } from './publish.js';
+import { initStatus } from './status.js';
 
 const handlers = {};
 let ws = null;
@@ -66,9 +67,10 @@ app.on('init', (m) => {
   emit('profiles', m);
   emit('conn', m);
   emit('subs', m);
+  emit('snippets', m);
 });
 
-for (const [h, t, key, axis] of [['#exSplit', '#exLeft', 'ex', 'x'], ['#subSplit', '#subLeft', 'sub', 'x'], ['#spSplit', '#spLeft', 'sp', 'x'], ['#stSplit', '#stList', 'st', 'y']]) {
+for (const [h, t, key, axis] of [['#exSplit', '#exLeft', 'ex', 'x'], ['#subSplit', '#subLeft', 'sub', 'x'], ['#spSplit', '#spLeft', 'sp', 'x'], ['#pubSplit', '#pubLeft', 'pub', 'x'], ['#stSplit', '#stList', 'st', 'y']]) {
   splitter($(h), $(t), { key, axis, min: axis === 'x' ? 200 : 80 });
 }
 
@@ -77,5 +79,6 @@ initExplorer(app);
 initStream(app);
 initSparkplug(app);
 initPublish(app);
+initStatus(app);
 app.showTab(localStorage.getItem('tab') || 'explorer');
 connectWs();

@@ -4,6 +4,7 @@ import { $, esc, fmtDateTime, fmtEpoch, ago, copyText, valueText, valueClass, pr
 import { metricDetailHtml, metricRowsTsv } from './detail.js';
 
 const MAX_ROWS = 3000;
+const WRITABLE = new Set(['Int8', 'Int16', 'Int32', 'Int64', 'UInt8', 'UInt16', 'UInt32', 'UInt64', 'Float', 'Double', 'Boolean', 'String', 'DateTime', 'Text', 'UUID']);
 const TYPES = ['NBIRTH', 'NDATA', 'NDEATH', 'NCMD', 'DBIRTH', 'DDATA', 'DDEATH', 'DCMD'];
 
 export function initSparkplug(app) {
@@ -24,6 +25,7 @@ export function initSparkplug(app) {
         <input id="spFilter" type="search" placeholder="Filter metrics by name, value, type…">
         <span id="spCount" class="dim"></span>
         <span class="grow"></span>
+        <button id="spCompose" title="Open the payload editor with a command addressed to this node or device">Compose command…</button>
         <button id="spRebirth" title="Publish an NCMD with Node Control/Rebirth = true to this edge node">Request rebirth</button>
         <button id="spCopyTsv" title="Copy the metric table (tab separated, pastes into Excel)">Copy table</button>
         <button id="spCopyJson">Copy JSON</button>
@@ -102,7 +104,7 @@ export function initSparkplug(app) {
     const text = valueText(r.value, r.type);
     const flags = (r.isHistorical ? '<span class="flag">historical</span>' : '') + (r.isTransient ? '<span class="flag">transient</span>' : '') + (r.isNull ? '<span class="flag">null</span>' : '');
     return `<td class="c-name">${r.name != null ? esc(r.name) : `<i class="dim">alias ${esc(r.alias)} (unresolved)</i>`}${flags}</td><td class="c-alias">${esc(r.alias ?? '')}</td><td class="c-type">${esc(r.type)}</td>`
-      + `<td class="c-val ${valueClass(r.value)}"><span class="val">${esc(text.length > 400 && !open ? `${text.slice(0, 400)} …` : text)}</span><button class="icon rowcopy" data-copyval title="Copy value">⧉</button></td>`
+      + `<td class="c-val ${valueClass(r.value)}"><span class="val">${esc(text.length > 400 && !open ? `${text.slice(0, 400)} …` : text)}</span><button class="icon rowcopy" data-copyval title="Copy value">⧉</button>${WRITABLE.has(r.type) ? '<button class="icon rowcopy" data-write title="Write a new value to this metric (NCMD / DCMD)">✎</button>' : ''}</td>`
       + `<td class="c-ts" title="${esc(r.ts ?? '')}">${esc(fmtEpoch(r.ts))}</td><td class="c-upd" data-rx="${r.rx}">${ago(r.rx)}</td><td class="c-alias">${r.n}</td><td class="c-props">${esc(propsText(r.props))}</td>`;
   };
 
@@ -174,6 +176,54 @@ export function initSparkplug(app) {
     if (!f) return;
     if (confirm(`Publish a rebirth request (NCMD, Node Control/Rebirth = true) to edge node ${f.node.group}/${f.node.node}?\n\nThe node will republish NBIRTH and every DBIRTH.`)) app.send({ t: 'spRebirth', group: f.node.group, node: f.node.node });
   };
+  // ----- writes: NCMD for node metrics, DCMD for device metrics -----
+  const wd = $('#spWriteDlg');
+  const wf = $('#spWriteForm');
+  let writing = null;
+  const cmdTopic = (ent) => `spBv1.0/${ent.group}/${ent.device != null ? 'DCMD' : 'NCMD'}/${ent.node}${ent.device != null ? `/${ent.device}` : ''}`;
+  function writeDoc() {
+    const { r } = writing;
+    const type = wf.type.value;
+    const raw = type === 'Boolean' ? wf.bool.value === 'true' : wf.value.value;
+    const numeric = !['Boolean', 'String', 'Text', 'UUID'].includes(type);
+    const value = numeric && /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(String(raw).trim()) && Number.isSafeInteger(Math.trunc(Number(raw))) ? Number(raw) : raw;
+    const m = { datatype: type, value };
+    if (wf.ident.value !== 'alias') m.name = r.name;
+    if (wf.ident.value !== 'name') m.alias = r.alias;
+    return { metrics: [{ name: m.name, alias: m.alias, datatype: m.datatype, value: m.value }] };
+  }
+  function openWrite(r) {
+    const f = find(selKey);
+    if (!f) return;
+    writing = { r, ent: f.ent };
+    $('#spwTarget').textContent = `${f.ent.group} / ${f.ent.node}${f.ent.device != null ? ` / ${f.ent.device}` : ''}`;
+    $('#spwTopic').textContent = cmdTopic(f.ent);
+    $('#spwName').textContent = r.name != null ? `${r.name}${r.alias != null ? `  (alias ${r.alias})` : ''}` : `alias ${r.alias} (name unknown)`;
+    $('#spwCurrent').textContent = valueText(r.value, r.type);
+    wf.ident.value = r.name != null ? 'name' : 'alias';
+    wf.ident.options[0].disabled = wf.ident.options[2].disabled = r.name == null;
+    wf.ident.options[1].disabled = r.alias == null;
+    if (r.alias == null) wf.ident.options[2].disabled = true;
+    wf.type.value = r.type;
+    const isBool = r.type === 'Boolean';
+    wf.bool.hidden = !isBool; wf.value.hidden = isBool;
+    if (isBool) wf.bool.value = r.value === true ? 'false' : 'true'; else wf.value.value = r.value == null || typeof r.value === 'object' ? '' : String(r.value);
+    $('#spwWarn').textContent = `This publishes a ${f.ent.device != null ? 'DCMD' : 'NCMD'} to live equipment. The edge node decides whether to act on it; if it does, the new value comes back in the next DATA message.`;
+    wd.showModal();
+    (isBool ? wf.bool : wf.value).focus();
+    if (!isBool) wf.value.select();
+  }
+  wf.type.onchange = () => { const b = wf.type.value === 'Boolean'; wf.bool.hidden = !b; wf.value.hidden = b; };
+  $('#spwCancel').onclick = () => wd.close();
+  $('#spwEditor').onclick = () => { app.composeSparkplug(cmdTopic(writing.ent), writeDoc()); wd.close(); };
+  wf.onsubmit = (e) => {
+    e.preventDefault();
+    if (app.state.conn.state !== 'connected') return toast('Not connected', 'error');
+    return app.send({ t: 'publish', topic: cmdTopic(writing.ent), encoding: 'sparkplug', payload: JSON.stringify(writeDoc()), qos: 0, retain: false, autoTs: true, req: 'spw' });
+  };
+  app.on('published', (m) => { if (m.req === 'spw' && wd.open) { wd.close(); toast(`Command published to ${cmdTopic(writing.ent)}`); } });
+  $('#spCompose').onclick = () => { const f = selKey && find(selKey); if (f) app.composeSparkplug(cmdTopic(f.ent), { metrics: [{ name: '', datatype: 'Boolean', value: true }] }); };
+
   $('#spCopyTsv').onclick = () => copyText(metricRowsTsv(sorted().map(shape)), 'Metric table copied');
   $('#spCopyJson').onclick = () => copyText(JSON.stringify({ ...info, metrics: sorted().map(shape) }, null, 2), 'JSON copied');
   view.addEventListener('click', (e) => {
@@ -183,6 +233,7 @@ export function initSparkplug(app) {
     if (!tr) return undefined;
     const r = metrics.get(tr.dataset.k);
     if (e.target.closest('[data-copyval]')) return copyText(valueText(r.value), 'Value copied');
+    if (e.target.closest('[data-write]')) return openWrite(r);
     const s = document.getSelection();
     if (s && !s.isCollapsed) return undefined;
     if (expanded.has(r.k)) expanded.delete(r.k); else expanded.add(r.k);

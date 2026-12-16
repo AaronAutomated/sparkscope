@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const mqtt = require('mqtt');
 const { WebSocketServer } = require('ws');
 const { Store } = require('./store');
-const { SparkplugState, encodeRebirth, parseTopic } = require('./sparkplug');
+const { SparkplugState, encodeRebirth, encodePayload, parseTopic } = require('./sparkplug');
 
 // Overridden by start() when the desktop app embeds this server.
 const cfg = {
@@ -136,9 +136,60 @@ function doSubscribe(filter, qos) {
   });
 }
 
+// ---------- saved messages (the "clipboard" of predefined messages) ----------
+const snippetFile = () => path.join(cfg.dataDir, 'messages.json');
+let snippets = [];
+function loadSnippets() {
+  try { snippets = JSON.parse(fs.readFileSync(snippetFile(), 'utf8')); } catch (e) { snippets = []; }
+}
+function saveSnippets() {
+  fs.mkdirSync(cfg.dataDir, { recursive: true });
+  fs.writeFileSync(snippetFile(), JSON.stringify(snippets, null, 2), { mode: 0o600 });
+}
+
+// Turn what the user typed into the bytes to publish.
+function buildPayload(m) {
+  if (m.encoding === 'hex') {
+    const hex = String(m.payload || '').replace(/[\s,]|0x/g, '');
+    if (!/^([0-9a-fA-F]{2})*$/.test(hex)) throw new Error('payload is not valid hex');
+    return Buffer.from(hex, 'hex');
+  }
+  if (m.encoding === 'base64') return Buffer.from(String(m.payload || ''), 'base64');
+  if (m.encoding === 'sparkplug') {
+    let doc;
+    try { doc = JSON.parse(String(m.payload || '')); } catch (e) { throw new Error(`Sparkplug payload is not valid JSON: ${e.message}`); }
+    return encodePayload(doc, { autoTimestamp: m.autoTs !== false });
+  }
+  return Buffer.from(String(m.payload ?? ''), 'utf8');
+}
+
+// "mqtts://host:8883", "host:1883", "ws://host:8083/mqtt" -> a throwaway profile that is never saved.
+function adhocProfile(m) {
+  let text = String(m.url || '').trim();
+  if (!text) throw new Error('Enter a broker address');
+  if (!/^[a-z]+:\/\//i.test(text)) text = `mqtt://${text}`;
+  let u;
+  try { u = new URL(text); } catch (e) { throw new Error(`"${m.url}" is not a broker address (try host:1883 or mqtts://host:8883)`); }
+  const protocol = u.protocol.replace(':', '').toLowerCase().replace(/^tcp$/, 'mqtt').replace(/^ssl$|^tls$/, 'mqtts');
+  if (!['mqtt', 'mqtts', 'ws', 'wss'].includes(protocol)) throw new Error(`Unsupported scheme "${u.protocol}//" — use mqtt, mqtts, ws or wss`);
+  return {
+    id: null, name: `${u.hostname} (ad-hoc)`, protocol, host: u.hostname.replace(/^\[|\]$/g, ''),
+    port: Number(u.port) || { mqtt: 1883, mqtts: 8883, ws: 8083, wss: 8084 }[protocol],
+    path: u.pathname && u.pathname !== '/' ? u.pathname : '', clientId: '',
+    username: String(m.username || decodeURIComponent(u.username || '')), password: String(m.password || decodeURIComponent(u.password || '')),
+    keepalive: 60, clean: true, version: Number(m.version) === 5 ? 5 : 4, reconnect: false,
+    tls: { rejectUnauthorized: m.rejectUnauthorized !== false, ca: '', cert: '', key: '', servername: '' },
+    subscriptions: [{ filter: String(m.filter || '#'), qos: 0 }],
+  };
+}
+
 function connect(profileId) {
   const p = profiles.find((x) => x.id === profileId);
   if (!p) return log('error', 'Unknown connection profile');
+  return connectProfile(p);
+}
+
+function connectProfile(p) {
   if (!p.host) return log('error', `Profile "${p.name}" has no broker address`);
   disconnect(true);
   const gen = ++generation;
@@ -403,20 +454,41 @@ function handle(ws, m) {
     case 'publish': {
       if (!client || !client.connected) { send(ws, { t: 'toast', level: 'error', text: 'Not connected' }); break; }
       let payload;
-      try {
-        if (m.encoding === 'hex') {
-          const hex = String(m.payload || '').replace(/[\s,]|0x/g, '');
-          if (!/^([0-9a-fA-F]{2})*$/.test(hex)) throw new Error('payload is not valid hex');
-          payload = Buffer.from(hex, 'hex');
-        } else if (m.encoding === 'base64') payload = Buffer.from(String(m.payload || ''), 'base64');
-        else payload = Buffer.from(String(m.payload ?? ''), 'utf8');
-      } catch (e) { send(ws, { t: 'toast', level: 'error', text: e.message }); break; }
+      try { payload = buildPayload(m); } catch (e) { send(ws, { t: 'toast', level: 'error', text: e.message }); break; }
       client.publish(String(m.topic), payload, { qos: [0, 1, 2].includes(m.qos) ? m.qos : 0, retain: !!m.retain }, (err) => {
         if (err) { log('error', `Publish to ${m.topic} failed: ${err.message}`); send(ws, { t: 'toast', level: 'error', text: `Publish failed: ${err.message}` }); }
         else { log('info', `Published ${payload.length} bytes to ${m.topic} (QoS ${m.qos || 0}${m.retain ? ', retained' : ''})`); send(ws, { t: 'published', req: m.req }); }
       });
       break;
     }
+    case 'spCheck': {
+      // Dry run for the payload editor: does this JSON encode, and how big is it?
+      try { send(ws, { t: 'spChecked', req: m.req, ok: true, size: buildPayload({ encoding: 'sparkplug', payload: m.payload, autoTs: m.autoTs }).length }); }
+      catch (e) { send(ws, { t: 'spChecked', req: m.req, ok: false, error: e.message }); }
+      break;
+    }
+    case 'connectAdhoc':
+      try { connectProfile(adhocProfile(m)); } catch (e) { send(ws, { t: 'toast', level: 'error', text: e.message }); }
+      break;
+    case 'saveSnippet': {
+      const s = m.snippet || {};
+      const prev = snippets.find((x) => x.id === s.id);
+      const item = {
+        id: prev ? prev.id : crypto.randomUUID(), name: String(s.name || 'unnamed').slice(0, 120), topic: String(s.topic || ''),
+        payload: String(s.payload ?? ''), encoding: ['text', 'hex', 'base64', 'sparkplug'].includes(s.encoding) ? s.encoding : 'text',
+        qos: [0, 1, 2].includes(s.qos) ? s.qos : 0, retain: !!s.retain, autoTs: s.autoTs !== false,
+      };
+      if (prev) snippets[snippets.indexOf(prev)] = item; else snippets.push(item);
+      saveSnippets();
+      broadcast({ t: 'snippets', snippets });
+      send(ws, { t: 'snippetSaved', id: item.id });
+      break;
+    }
+    case 'deleteSnippet':
+      snippets = snippets.filter((x) => x.id !== m.id);
+      saveSnippets();
+      broadcast({ t: 'snippets', snippets });
+      break;
     case 'spWatch': {
       ws.spWatch = m.key || null;
       refreshSpWatched();
@@ -459,7 +531,7 @@ const wss = new WebSocketServer({
 wss.on('connection', (ws) => {
   clients.add(ws);
   ws.watch = null; ws.watchSeen = 0; ws.live = true; ws.spWatch = null;
-  send(ws, { t: 'init', profiles: profiles.map(publicProfile), conn, subs, stats: stats(), logs: logs.slice(-500) });
+  send(ws, { t: 'init', profiles: profiles.map(publicProfile), conn, subs, snippets, stats: stats(), logs: logs.slice(-500) });
   sendSnapshot(ws);
   ws.on('message', (data) => {
     let m;
@@ -473,6 +545,7 @@ wss.on('connection', (ws) => {
 function start(options = {}) {
   Object.assign(cfg, options);
   loadProfiles();
+  loadSnippets();
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(cfg.port, cfg.host, () => resolve(server.address().port));
