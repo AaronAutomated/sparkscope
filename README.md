@@ -12,7 +12,24 @@ docker compose up -d --build      # serves http://<host>:8590
 
 Or without Docker (Node 20+): `npm install && npm start`.
 
-Try it with simulated traffic: `npm run demo` starts a broker on `mqtt://127.0.0.1:18830`
+### Desktop app (standalone, works offline)
+
+The same server and UI packaged with Electron: the server runs inside the app on a private
+localhost port, so nothing but the MQTT connection leaves the machine.
+
+```sh
+# builds dist/Sparkscope-<version>-portable.exe, -setup.exe and .AppImage
+docker run --rm -u 1000:1000 -v "$PWD":/project -w /project -e HOME=/tmp \
+  -e CSC_IDENTITY_AUTO_DISCOVERY=false electronuserland/builder:wine \
+  npx electron-builder --linux AppImage --win portable nsis --x64
+```
+
+- The builds are unsigned: Windows shows a SmartScreen prompt on first run (More info -> Run anyway).
+- Profiles live in the user's app-data folder (File -> Open data folder). Saved passwords and client
+  keys are encrypted with the OS credential store (DPAPI on Windows).
+- Tools -> Start demo broker runs simulated plain and Sparkplug traffic locally and connects to it.
+
+Try the web service with simulated traffic: `npm run demo` starts a broker on `mqtt://127.0.0.1:18830`
 with plain and Sparkplug B traffic; add a profile for it and connect.
 
 ## What it does
@@ -49,5 +66,7 @@ server/index.js      HTTP + WebSocket server, MQTT connection, profiles
 server/store.js      topic store with bounded history (STORE_MB, default 256)
 server/sparkplug.js  Sparkplug B decoder, alias tables, node/device state, health checks
 public/              UI (plain ES modules, no build step)
-test/                unit tests (npm test) and the demo broker/simulator (npm run demo)
+server/demo.js       demo broker + traffic simulator (npm run demo, or the app's Tools menu)
+electron/main.js     desktop shell
+test/                unit tests (npm test)
 ```

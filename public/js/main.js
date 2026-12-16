@@ -22,7 +22,7 @@ const app = {
 function emit(type, data) { for (const fn of handlers[type] || []) fn(data); }
 
 function connectWs() {
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${location.search}`);
   ws.onopen = () => { $('#offline').hidden = true; };
   ws.onmessage = (e) => { const m = JSON.parse(e.data); emit(m.t, m); };
   ws.onclose = () => { $('#offline').hidden = false; setTimeout(connectWs, 1500); };

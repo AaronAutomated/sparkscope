@@ -1,9 +1,9 @@
 'use strict';
 // Demo: an embedded broker on :18830 plus simulated plain and Sparkplug B traffic.
-// Run `npm run demo`, then connect Sparkscope to mqtt://127.0.0.1:18830.
+// Run `npm run demo` (or the desktop app's Tools menu), then connect to mqtt://127.0.0.1:18830.
 const net = require('net');
 const mqtt = require('mqtt');
-const { Payload } = require('../server/sparkplug');
+const { Payload } = require('./sparkplug');
 
 const PORT = Number(process.env.DEMO_PORT || 18830);
 const aedes = require('aedes');
@@ -100,8 +100,17 @@ function startTraffic() {
   c.on('error', (e) => console.error('sim error', e.message));
 }
 
-const broker = aedes();
-net.createServer(broker.handle).listen(PORT, () => {
-  console.log(`Demo broker on mqtt://127.0.0.1:${PORT}`);
-  startTraffic();
-});
+let running = null;
+function startDemo() {
+  if (running) return running;
+  running = new Promise((resolve, reject) => {
+    const broker = aedes();
+    const srv = net.createServer(broker.handle);
+    srv.once('error', (e) => { running = null; reject(e); });
+    srv.listen(PORT, '127.0.0.1', () => { startTraffic(); resolve(PORT); });
+  });
+  return running;
+}
+
+if (require.main === module) startDemo().then((port) => console.log(`Demo broker on mqtt://127.0.0.1:${port}`));
+module.exports = { startDemo, PORT };

@@ -11,9 +11,15 @@ const { WebSocketServer } = require('ws');
 const { Store } = require('./store');
 const { SparkplugState, encodeRebirth, parseTopic } = require('./sparkplug');
 
-const PORT = Number(process.env.PORT || 8590);
-const HOST = process.env.HOST || '0.0.0.0';
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+// Overridden by start() when the desktop app embeds this server.
+const cfg = {
+  port: Number(process.env.PORT || 8590),
+  host: process.env.HOST || '0.0.0.0',
+  dataDir: process.env.DATA_DIR || path.join(__dirname, '..', 'data'),
+  token: null, // when set, the WebSocket only accepts clients that present it
+  encrypt: null, // optional (text) => text pair for secrets at rest
+  decrypt: null,
+};
 const PUBLIC = path.join(__dirname, '..', 'public');
 const TICK_MS = 200;
 const MAX_PAYLOAD_SEND = 4 * 1024 * 1024;
@@ -22,11 +28,21 @@ const sp = new SparkplugState();
 const store = new Store(sp, { budgetBytes: Number(process.env.STORE_MB || 256) * 1024 * 1024 });
 
 // ---------- profiles ----------
-const PROFILE_FILE = path.join(DATA_DIR, 'profiles.json');
+const profileFile = () => path.join(cfg.dataDir, 'profiles.json');
+const SECRET = 'enc:';
+const seal = (v) => (v && cfg.encrypt ? SECRET + cfg.encrypt(v) : v);
+function unseal(v) {
+  if (typeof v !== 'string' || !v.startsWith(SECRET)) return v;
+  try { return cfg.decrypt ? cfg.decrypt(v.slice(SECRET.length)) : ''; } catch (e) { return ''; }
+}
 let profiles = [];
 function loadProfiles() {
   try {
-    profiles = JSON.parse(fs.readFileSync(PROFILE_FILE, 'utf8'));
+    profiles = JSON.parse(fs.readFileSync(profileFile(), 'utf8'));
+    for (const p of profiles) {
+      p.password = unseal(p.password);
+      if (p.tls) p.tls.key = unseal(p.tls.key);
+    }
   } catch (e) {
     profiles = [{
       id: crypto.randomUUID(), name: 'local broker', protocol: 'mqtt', host: '127.0.0.1', port: 1883, path: '',
@@ -37,8 +53,9 @@ function loadProfiles() {
   }
 }
 function saveProfiles() {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(PROFILE_FILE, JSON.stringify(profiles, null, 2), { mode: 0o600 });
+  fs.mkdirSync(cfg.dataDir, { recursive: true });
+  const out = profiles.map((p) => ({ ...p, password: seal(p.password), tls: { ...p.tls, key: seal(p.tls && p.tls.key) } }));
+  fs.writeFileSync(profileFile(), JSON.stringify(out, null, 2), { mode: 0o600 });
 }
 // Secrets never go back to the browser; it only learns whether one is set.
 function publicProfile(p) {
@@ -433,7 +450,10 @@ const server = http.createServer((req, res) => {
   });
 });
 
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 32 * 1024 * 1024 });
+const wss = new WebSocketServer({
+  server, path: '/ws', maxPayload: 32 * 1024 * 1024,
+  verifyClient: ({ req }) => !cfg.token || new URL(req.url, 'http://x').searchParams.get('k') === cfg.token,
+});
 wss.on('connection', (ws) => {
   clients.add(ws);
   ws.watch = null; ws.watchSeen = 0; ws.live = true; ws.spWatch = null;
@@ -448,7 +468,30 @@ wss.on('connection', (ws) => {
   ws.on('error', () => {});
 });
 
-loadProfiles();
-server.listen(PORT, HOST, () => console.log(`Sparkscope listening on http://${HOST}:${PORT}`));
-process.on('SIGTERM', () => { disconnect(true); process.exit(0); });
-process.on('SIGINT', () => { disconnect(true); process.exit(0); });
+function start(options = {}) {
+  Object.assign(cfg, options);
+  loadProfiles();
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(cfg.port, cfg.host, () => resolve(server.address().port));
+  });
+}
+function stop() { disconnect(true); server.close(); }
+
+if (require.main === module) {
+  start().then((port) => console.log(`Sparkscope listening on http://${cfg.host}:${port}`));
+  process.on('SIGTERM', () => { disconnect(true); process.exit(0); });
+  process.on('SIGINT', () => { disconnect(true); process.exit(0); });
+}
+
+// Used by the desktop app's "demo broker" menu item: make sure a profile exists, then connect to it.
+function connectTo({ name, host, port }) {
+  let p = profiles.find((x) => x.host === host && x.port === port && x.protocol === 'mqtt');
+  if (!p) {
+    p = upsertProfile({ name, protocol: 'mqtt', host, port, subscriptions: [{ filter: '#', qos: 0 }] });
+    broadcast({ t: 'profiles', profiles: profiles.map(publicProfile) });
+  }
+  connect(p.id);
+}
+
+module.exports = { start, stop, connectTo };

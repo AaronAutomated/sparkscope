@@ -1,21 +1,61 @@
 {
   "name": "sparkscope",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MQTT client and topic explorer with a first-class Sparkplug B decoder",
   "private": true,
-  "main": "server/index.js",
+  "main": "electron/main.js",
   "scripts": {
     "start": "node server/index.js",
-    "demo": "node test/demo.js",
-    "test": "node --test test/*.test.js"
+    "demo": "node server/demo.js",
+    "test": "node --test test/*.test.js",
+    "app": "electron .",
+    "dist:win": "electron-builder --win portable nsis --x64",
+    "dist:linux": "electron-builder --linux AppImage --x64"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "mqtt": "^5.10.0",
     "protobufjs": "^7.4.0",
-    "ws": "^8.18.0"
+    "ws": "^8.18.0",
+    "aedes": "^0.51.3"
   },
   "devDependencies": {
-    "aedes": "^0.51.3"
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "author": "AaronAutomated",
+  "build": {
+    "appId": "com.aaronautomated.sparkscope",
+    "productName": "Sparkscope",
+    "files": [
+      "server/**",
+      "public/**",
+      "electron/**",
+      "build/icon.png"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "asar": true,
+    "win": {
+      "icon": "build/icon.png",
+      "signAndEditExecutable": true
+    },
+    "portable": {
+      "artifactName": "Sparkscope-${version}-portable.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Sparkscope-${version}-setup.exe"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Development",
+      "artifactName": "Sparkscope-${version}.AppImage"
+    }
   }
 }
