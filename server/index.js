@@ -10,6 +10,8 @@ const mqtt = require('mqtt');
 const { WebSocketServer } = require('ws');
 const { Store } = require('./store');
 const { SparkplugState, encodeRebirth, encodePayload, parseTopic } = require('./sparkplug');
+const { adhocProfile, mqttOptions, versionName } = require('./connection');
+const { buildReport, reportText } = require('./report');
 
 // Overridden by start() when the desktop app embeds this server.
 const cfg = {
@@ -163,26 +165,6 @@ function buildPayload(m) {
   return Buffer.from(String(m.payload ?? ''), 'utf8');
 }
 
-// "mqtts://host:8883", "host:1883", "ws://host:8083/mqtt" -> a throwaway profile that is never saved.
-function adhocProfile(m) {
-  let text = String(m.url || '').trim();
-  if (!text) throw new Error('Enter a broker address');
-  if (!/^[a-z]+:\/\//i.test(text)) text = `mqtt://${text}`;
-  let u;
-  try { u = new URL(text); } catch (e) { throw new Error(`"${m.url}" is not a broker address (try host:1883 or mqtts://host:8883)`); }
-  const protocol = u.protocol.replace(':', '').toLowerCase().replace(/^tcp$/, 'mqtt').replace(/^ssl$|^tls$/, 'mqtts');
-  if (!['mqtt', 'mqtts', 'ws', 'wss'].includes(protocol)) throw new Error(`Unsupported scheme "${u.protocol}//" — use mqtt, mqtts, ws or wss`);
-  return {
-    id: null, name: `${u.hostname} (ad-hoc)`, protocol, host: u.hostname.replace(/^\[|\]$/g, ''),
-    port: Number(u.port) || { mqtt: 1883, mqtts: 8883, ws: 8083, wss: 8084 }[protocol],
-    path: u.pathname && u.pathname !== '/' ? u.pathname : '', clientId: '',
-    username: String(m.username || decodeURIComponent(u.username || '')), password: String(m.password || decodeURIComponent(u.password || '')),
-    keepalive: 60, clean: true, version: Number(m.version) === 5 ? 5 : 4, reconnect: false,
-    tls: { rejectUnauthorized: m.rejectUnauthorized !== false, ca: '', cert: '', key: '', servername: '' },
-    subscriptions: [{ filter: String(m.filter || '#'), qos: 0 }],
-  };
-}
-
 function connect(profileId) {
   const p = profiles.find((x) => x.id === profileId);
   if (!p) return log('error', 'Unknown connection profile');
@@ -197,33 +179,12 @@ function connectProfile(p) {
   store.clear();
   broadcast({ t: 'cleared' });
 
-  const secure = p.protocol === 'mqtts' || p.protocol === 'wss';
-  const ws = p.protocol === 'ws' || p.protocol === 'wss';
-  const clientId = p.clientId || `sparkscope-${crypto.randomBytes(4).toString('hex')}`;
-  const url = `${p.protocol}://${p.host}:${p.port}${ws ? (p.path || '/mqtt') : ''}`;
-  const opts = {
-    protocol: p.protocol, host: p.host, port: p.port, clientId,
-    keepalive: p.keepalive, clean: p.clean, protocolVersion: p.version,
-    reconnectPeriod: p.reconnect ? 4000 : 0, connectTimeout: 15000, resubscribe: false,
-  };
-  if (p.version === 3) opts.protocolId = 'MQIsdp';
-  if (ws) opts.path = p.path || '/mqtt';
-  if (p.username) opts.username = p.username;
-  if (p.password) opts.password = p.password;
-  if (secure) {
-    const tls = p.tls || {};
-    opts.rejectUnauthorized = tls.rejectUnauthorized !== false;
-    if (tls.ca) opts.ca = tls.ca;
-    if (tls.cert) opts.cert = tls.cert;
-    if (tls.key) opts.key = tls.key;
-    if (tls.passphrase) opts.passphrase = tls.passphrase;
-    if (tls.servername) opts.servername = tls.servername;
-  }
+  const { opts, url, clientId } = mqttOptions(p);
 
   subs = (p.subscriptions || []).map((s) => ({ filter: s.filter, qos: s.qos, state: 'pending', error: null }));
   sendSubs();
   setConn({ state: 'connecting', profileId: p.id, name: p.name, url, error: null, since: Date.now(), clientId });
-  log('info', `Connecting to ${url} as ${clientId} (MQTT ${p.version === 5 ? '5' : p.version === 3 ? '3.1' : '3.1.1'})`);
+  log('info', `Connecting to ${url} as ${clientId} (MQTT ${versionName(p.version)})`);
 
   let c;
   try {
@@ -494,6 +455,12 @@ function handle(ws, m) {
       refreshSpWatched();
       const e = ws.spWatch && sp.find(ws.spWatch);
       if (e) send(ws, { t: 'spEntity', key: e.key, full: true, info: sp.info(e), metrics: [...e.metrics.values()] });
+      break;
+    }
+    case 'report': {
+      // Diagnostic bundle for the clipboard: connection, nodes, findings and optionally metric values.
+      const report = buildReport({ sp, store, conn, subs, metrics: !!m.metrics });
+      send(ws, { t: 'report', req: m.req, text: reportText(report) });
       break;
     }
     case 'spRebirth': {

@@ -63,6 +63,60 @@ with plain and Sparkplug B traffic; add a profile for it and connect.
 - **Broker Status**: summary cards and a table of whatever the broker publishes under `$SYS/`.
 - **Log**: connection and subscription events.
 
+## Diagnostics for scripts and AI assistants
+
+The Sparkplug engine also runs without the UI. All three routes below produce the same report:
+broker, subscriptions, every edge node and device, and the health findings against each node.
+Reports never contain passwords; they do contain broker addresses, topic and metric names, and
+metric values when you ask for them.
+
+### Copy diagnostics (UI)
+
+**Sparkplug tab -> Copy diagnostics** (desktop: Tools -> Copy Diagnostic Report) puts a readable
+summary plus the full report as JSON on the clipboard, ready to paste into a ticket, an email or
+an AI assistant. Tick *with values* to include the current value of every metric.
+
+### `sparkscope check` (command line)
+
+Connects, watches for a while, prints the report and exits.
+
+```sh
+node server/cli.js check --url mqtts://broker.example.com:8883 --username viewer --seconds 30
+node server/cli.js check --profile "plant broker" --format text
+```
+
+- Exit code 0: healthy. 1: findings at or above `--fail-on` (default `error`). 2: could not run.
+- JSON goes to stdout and progress to stderr, so the output pipes cleanly into other tools.
+- Pass the password in the `SPARKSCOPE_PASSWORD` environment variable.
+- `--rebirth` asks nodes whose NBIRTH was not seen to rebirth. That publishes an NCMD, so it is
+  off unless you ask for it. Without it, a node that was already running shows as unverified
+  (`summary.healthy` is `null`) because its birth checks have not run.
+- `node server/cli.js --help` lists every option.
+
+### MCP server (AI assistants)
+
+`node server/cli.js mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server on
+stdio. An assistant that supports MCP can then connect to a broker and read what Sparkscope sees:
+`connect`, `wait`, `list_nodes`, `get_findings`, `get_metrics`, `list_topics`, `get_messages`,
+`diagnostic_report` and a few more.
+
+```json
+{
+  "mcpServers": {
+    "sparkscope": { "command": "node", "args": ["/path/to/sparkscope/server/cli.js", "mcp"] }
+  }
+}
+```
+
+- It is read-only by default. Add `--allow-write` to expose `request_rebirth`, the one tool that
+  publishes to the broker.
+- It keeps its own broker connection, separate from the UI, and runs entirely on your machine.
+  What the assistant reads through it goes to whichever AI service that assistant uses, so only
+  point it at brokers whose data you are allowed to share.
+- It needs Node 20+ and a checkout of this repository; the packaged desktop app does not include it.
+- Saved profiles are readable (`list_profiles`), but passwords the desktop app encrypted with the
+  OS credential store are not; the assistant has to be given those.
+
 ## Security
 
 There is no login. Anyone who can reach the port can use the saved broker connections.
@@ -73,6 +127,11 @@ sent back to the browser. Keep the port on a trusted network.
 
 ```
 server/index.js      HTTP + WebSocket server, MQTT connection, profiles
+server/cli.js        command line: web server, `check`, `mcp`
+server/session.js    one MQTT connection + store + Sparkplug state, without the web server
+server/report.js     the diagnostic report shared by the UI, `check` and the MCP server
+server/mcp.js        MCP server on stdio
+server/connection.js profile -> MQTT connection options
 server/store.js      topic store with bounded history (STORE_MB, default 256)
 server/sparkplug.js  Sparkplug B decoder, alias tables, node/device state, health checks
 public/              UI (plain ES modules, no build step)

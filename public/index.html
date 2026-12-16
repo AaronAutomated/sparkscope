@@ -85,6 +85,10 @@
   <section id="tab-sparkplug" class="tab">
     <div class="pane left" id="spLeft">
       <div class="pane-title">Sparkplug namespace <span class="dim">spBv1.0</span></div>
+      <div class="pane-bar small">
+        <button id="spDiag" title="Copy a diagnostic report: broker, subscriptions, every edge node and device, and all health findings. Paste it into a ticket, an email or an AI assistant. It never contains passwords.">Copy diagnostics</button>
+        <label class="lbl" title="Also include the current value of every metric (can be large)"><input type="checkbox" id="spDiagValues"> with values</label>
+      </div>
       <div id="spTree"></div>
     </div>
     <div class="split-x" id="spSplit"></div>

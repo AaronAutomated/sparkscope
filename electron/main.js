@@ -89,6 +89,8 @@ function buildMenu() {
       { role: 'reload' }, { role: 'toggleDevTools' },
     ] },
     { label: '&Tools', submenu: [
+      { label: 'Copy Diagnostic Report', accelerator: 'CmdOrCtrl+Shift+R', click: press('spDiag') },
+      { type: 'separator' },
       { label: 'Start Demo Broker and Connect', sublabel: 'Simulated Sparkplug traffic on this machine', click: startDemo },
     ] },
     { label: '&Help', submenu: [

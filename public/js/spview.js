@@ -34,6 +34,23 @@ export function initSparkplug(app) {
     </div>`;
   const view = $('#spView');
 
+  // Diagnostic report: built by the server, copied here. If the browser refuses the clipboard
+  // (plain http, no recent click), show the text so it can be copied by hand.
+  let diagReq = 0;
+  $('#spDiag').onclick = () => { diagReq = Date.now(); app.send({ t: 'report', req: diagReq, metrics: $('#spDiagValues').checked }); };
+  app.on('report', async (m) => {
+    if (m.req !== diagReq) return;
+    if (await copyText(m.text, 'Diagnostic report copied')) return;
+    const dlg = document.createElement('dialog');
+    dlg.innerHTML = '<div style="padding:12px;display:flex;flex-direction:column;gap:8px"><b>Diagnostic report</b><textarea readonly style="width:min(80vw,900px);height:60vh"></textarea><div style="text-align:right"><button class="primary">Close</button></div></div>';
+    dlg.querySelector('textarea').value = m.text;
+    dlg.querySelector('button').onclick = () => dlg.close();
+    dlg.addEventListener('close', () => dlg.remove());
+    document.body.appendChild(dlg);
+    dlg.showModal();
+    dlg.querySelector('textarea').select();
+  });
+
   const find = (key) => {
     for (const g of tree.groups) for (const n of g.nodes) {
       if (n.key === key) return { ent: n, node: n };

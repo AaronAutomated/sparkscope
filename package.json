@@ -10,7 +10,9 @@
     "test": "node --test test/*.test.js",
     "app": "electron .",
     "dist:win": "electron-builder --win portable nsis --x64",
-    "dist:linux": "electron-builder --linux AppImage --x64"
+    "dist:linux": "electron-builder --linux AppImage --x64",
+    "check": "node server/cli.js check",
+    "mcp": "node server/cli.js mcp"
   },
   "engines": {
     "node": ">=20"
@@ -72,5 +74,8 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/AaronAutomated/sparkscope.git"
+  },
+  "bin": {
+    "sparkscope": "server/cli.js"
   }
 }
