@@ -6,6 +6,12 @@ An MQTT client and topic explorer with a first-class Sparkplug B decoder. Saved 
 profiles, a live topic tree, subscribe and publish tabs, and a large payload viewer you can
 select, filter, sort and copy from.
 
+![Topics tab: the live topic tree on the left and a decoded Sparkplug B birth message on the right](docs/screenshots/topics.png)
+
+![Sparkplug tab in the dark theme: edge nodes and devices on the left, the current metrics of one device on the right](docs/screenshots/sparkplug.png)
+
+Both screenshots show the built-in demo broker (Tools -> Start Demo Broker and Connect).
+
 ## Run
 
 Sparkscope is a desktop app for Windows and Linux. It works offline: the server runs inside the
