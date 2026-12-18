@@ -8,31 +8,30 @@ select, filter, sort and copy from.
 
 ## Run
 
-```sh
-docker compose up -d --build      # serves http://<host>:8590
-```
-
-Or without Docker (Node 20+): `npm install && npm start`.
-
-### Desktop app (standalone, works offline)
-
-The same server and UI packaged with Electron: the server runs inside the app on a private
-localhost port, so nothing but the MQTT connection leaves the machine.
-
-```sh
-# builds dist/Sparkscope-<version>-portable.exe, -setup.exe and .AppImage
-docker run --rm -u 1000:1000 -v "$PWD":/project -w /project -e HOME=/tmp \
-  -e CSC_IDENTITY_AUTO_DISCOVERY=false electronuserland/builder:wine \
-  npx electron-builder --linux AppImage --win portable nsis --x64
-```
+Sparkscope is a desktop app for Windows and Linux. It works offline: the server runs inside the
+app on a private localhost port, so nothing but the MQTT connection leaves the machine.
 
 - The builds are unsigned: Windows shows a SmartScreen prompt on first run (More info -> Run anyway).
 - Profiles live in the user's app-data folder (File -> Open Data Folder). Saved passwords and client
   keys are encrypted with the OS credential store (DPAPI on Windows).
 - Tools -> Start Demo Broker and Connect runs simulated plain and Sparkplug traffic locally and connects to it.
 
-Try the web service with simulated traffic: `npm run demo` starts a broker on `mqtt://127.0.0.1:18830`
-with plain and Sparkplug B traffic; add a profile for it and connect.
+### Build the installers
+
+```sh
+# builds dist/Sparkscope-<version>-portable.exe, -setup.exe and .AppImage
+mkdir -p .build-home    # wine needs a home directory owned by the build user
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/project -v "$PWD/.build-home":/build-home \
+  -w /project -e HOME=/build-home -e CSC_IDENTITY_AUTO_DISCOVERY=false \
+  electronuserland/builder:wine \
+  npx electron-builder --linux AppImage --win portable nsis --x64
+```
+
+### Run from source
+
+With Node 20+: `npm install && npm start` serves the same UI at `http://localhost:8590` for
+development. `npm run demo` starts a broker on `mqtt://127.0.0.1:18830` with plain and Sparkplug B
+traffic; add a profile for it and connect.
 
 ## What it does
 
@@ -119,9 +118,13 @@ stdio. An assistant that supports MCP can then connect to a broker and read what
 
 ## Security
 
-There is no login. Anyone who can reach the port can use the saved broker connections.
-Broker passwords and client keys are stored in `data/profiles.json` (mode 600) and are never
-sent back to the browser. Keep the port on a trusted network.
+The desktop app listens on localhost only, accepts only its own window, and encrypts saved
+passwords and client keys with the OS credential store.
+
+Running from source with `npm start` is for development: there is no login, the server listens
+on all interfaces unless `HOST` is set, and broker passwords and client keys are stored in
+`data/profiles.json` (mode 600). They are never sent back to the browser. Set `HOST=127.0.0.1`
+or keep the port on a trusted network.
 
 ## Layout
 
