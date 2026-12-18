@@ -121,10 +121,10 @@ stdio. An assistant that supports MCP can then connect to a broker and read what
 The desktop app listens on localhost only, accepts only its own window, and encrypts saved
 passwords and client keys with the OS credential store.
 
-Running from source with `npm start` is for development: there is no login, the server listens
-on all interfaces unless `HOST` is set, and broker passwords and client keys are stored in
-`data/profiles.json` (mode 600). They are never sent back to the browser. Set `HOST=127.0.0.1`
-or keep the port on a trusted network.
+Running from source with `npm start` is for development: it listens on localhost only and has
+no login. Broker passwords and client keys are stored in `data/profiles.json` (mode 600) and are
+never sent back to the browser. Setting `HOST=0.0.0.0` exposes it to the network, where anyone
+who can reach the port can use the saved broker connections.
 
 ## Layout
 

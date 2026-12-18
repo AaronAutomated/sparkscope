@@ -16,7 +16,7 @@ const { buildReport, reportText } = require('./report');
 // Overridden by start() when the desktop app embeds this server.
 const cfg = {
   port: Number(process.env.PORT || 8590),
-  host: process.env.HOST || '0.0.0.0',
+  host: process.env.HOST || '127.0.0.1',
   dataDir: process.env.DATA_DIR || path.join(__dirname, '..', 'data'),
   token: null, // when set, the WebSocket only accepts clients that present it
   encrypt: null, // optional (text) => text pair for secrets at rest
