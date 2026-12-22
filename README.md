@@ -157,7 +157,7 @@ credentials that cannot publish when you only mean to watch.
 
 ## License
 
-Copyright © 2026 Onyx Automation. Sparkscope is source-available under the
+Copyright © 2026 Onyx Automation LLC. Sparkscope is source-available under the
 [PolyForm Shield License 1.0.0](LICENSE.md): you may use, modify and share it free of charge
 for any purpose, including at work, except to provide a product or service that competes with it.
 

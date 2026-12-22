@@ -90,4 +90,4 @@ A **product** can be a good or service, or a combination of them.
 
 ---
 
-Required Notice: Copyright 2026 Onyx Automation (https://onyxautomation.ai)
+Required Notice: Copyright 2026 Onyx Automation LLC (https://onyxautomation.ai)

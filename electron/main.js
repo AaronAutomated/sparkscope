@@ -51,7 +51,7 @@ function about() {
       `Electron ${process.versions.electron} · Chromium ${process.versions.chrome} · Node ${process.versions.node}`,
       `Data folder: ${app.getPath('userData')}`,
       '',
-      '© 2026 Onyx Automation · onyxautomation.ai',
+      '© 2026 Onyx Automation LLC · onyxautomation.ai',
       'Source-available under the PolyForm Shield License 1.0.0.',
     ].join('\n'),
   });
